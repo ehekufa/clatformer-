@@ -13,7 +13,8 @@ mod ui;
 
 use macroquad::prelude::*;
 
-use game::{Camera, Player, World};
+use game::{Camera, Player, SfxTag, World};
+use macroquad::audio::{play_sound, PlaySoundParams, Sound};
 use render::Canvas;
 use runtime::{Assets, VIEW_H, VIEW_W};
 
@@ -385,14 +386,14 @@ impl App {
         (left, right, jump, edge)
     }
 
-    fn sfx(&self, tag: game::SfxTag) {
+    fn sfx(&self, tag: SfxTag) {
         if !self.sound {
             return;
         }
         if let Some(sound) = tag.sound(&self.assets) {
             play_sound(
                 &sound,
-                macroquad::audio::PlaySoundParams {
+                PlaySoundParams {
                     looped: false,
                     volume: 0.55,
                 },
@@ -401,7 +402,7 @@ impl App {
     }
 
     // -- drawing ------------------------------------------------------------
-    fn paint(&mut self, cv: &mut Canvas) {
+    fn paint(&self, cv: &mut Canvas) {
         match self.screen {
             Screen::Menu => screens::draw_menu(cv, self.clock, self.sound, self.hovered),
             Screen::Playing | Screen::Paused | Screen::Won => {
@@ -469,6 +470,20 @@ impl App {
             self.held_left = false;
             self.held_right = false;
             self.held_jump = false;
+        }
+    }
+}
+
+impl SfxTag {
+    fn sound(self, assets: &Assets) -> Option<Sound> {
+        let snd = &assets.snd;
+        match self {
+            SfxTag::Jump => snd.jump.clone(),
+            SfxTag::Land => snd.land.clone(),
+            SfxTag::Coin => snd.coin.clone(),
+            SfxTag::Hurt => snd.hurt.clone(),
+            SfxTag::Win => snd.win.clone(),
+            SfxTag::Checkpoint => snd.checkpoint.clone(),
         }
     }
 }

@@ -85,7 +85,26 @@ impl<'a> Canvas<'a> {
             return;
         }
         let r = map_rect(self.view, Rect::new(x, y, w, h));
-        ui::rounded_rect_gradient(r.x, r.y, r.w, r.h, r.h.min(r.w) * 0.5, top, bottom);
+        let rad = if radius <= 0.5 {
+            0.0
+        } else {
+            (radius * r.w / w).min(r.w * 0.5)
+        };
+        if rad <= 0.5 {
+            let n = 24;
+            for i in 0..n {
+                let t = i as f32 / (n - 1) as f32;
+                draw_rectangle(
+                    r.x,
+                    r.y + r.h * t,
+                    r.w,
+                    r.h / n as f32 + 1.0,
+                    ui::lerp_color(top, bottom, t),
+                );
+            }
+        } else {
+            ui::rounded_rect_gradient(r.x, r.y, r.w, r.h, rad, top, bottom);
+        }
     }
 
     pub fn circle(&mut self, cx: f32, cy: f32, r: f32, color: Color) {
@@ -584,7 +603,7 @@ fn draw_player(cv: &mut Canvas, world: &World, player: &Player, cam: &Camera, ti
     let w = h * (SHEET_CELL_W / SHEET_CELL_H);
     let x = screen.x - w * ART_FEET_X * sq_x + (1.0 - sq_x) * w * 0.5;
     let y = screen.y - h * ART_FEET_Y;
-    let draw_h = h * SQ_SCALE * sq_y;
+    let draw_h = h * sq_y;
 
     let visible = player.invuln <= 0. || ((time * 18.0) as i32) % 2 == 0;
     if visible {
@@ -604,6 +623,3 @@ fn draw_player(cv: &mut Canvas, world: &World, player: &Player, cam: &Camera, ti
     }
 }
 
-/// The sprite sheet is rasterised at 26 px per world unit while the game runs
-/// at 45 px per unit; this keeps the hero around 110 px tall on a 720p view.
-const SQ_SCALE: f32 = 1.0;

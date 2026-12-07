@@ -39,8 +39,8 @@ pub fn draw_button(cv: &mut Canvas, b: &Button, hover: bool, held: bool) {
                 y + 4.0,
                 w - 16.0,
                 h * 0.34,
-                rad * 0.6,
                 Color::new(1., 1., 1., if held { 0.08 } else { 0.16 }),
+                rad * 0.6,
             );
         }
         ButtonKind::Secondary => {

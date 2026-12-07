@@ -118,30 +118,35 @@ impl Assets {
     }
 }
 
-/// 64x64 window icon composed from `assets/img/icon.png`.
+/// Window icon in the three sizes miniquad expects, downsampled from
+/// `assets/img/icon.png`.
 pub fn window_icon() -> Option<macroquad::miniquad::conf::Icon> {
     let img = Image::from_file_with_format(include_bytes!("../assets/img/icon.png"), None).ok()?;
     let mut small = [0u8; 16 * 16 * 4];
     let mut medium = [0u8; 32 * 32 * 4];
     let mut big = [0u8; 64 * 64 * 4];
-    for (buf, side) in [(&mut small, 16u16), (&mut medium, 32), (&mut big, 64)] {
-        for y in 0..side as usize {
-            for x in 0..side as usize {
-                let sx = x * img.width as usize / side as usize;
-                let sy = y * img.height as usize / side as usize;
-                let so = (sy * img.width as usize + sx) * 4;
-                let o = (y * side as usize + x) * 4;
-                let px = [
-                    img.bytes[so],
-                    img.bytes[so + 1],
-                    img.bytes[so + 2],
-                    img.bytes[so + 3],
-                ];
-                buf[o..o + 4].copy_from_slice(&px);
+    resample_into(&img, &mut small, 16);
+    resample_into(&img, &mut medium, 32);
+    resample_into(&img, &mut big, 64);
+    Some(macroquad::miniquad::conf::Icon {
+        small,
+        medium,
+        big,
+    })
+}
+
+fn resample_into(img: &Image, out: &mut [u8], side: usize) {
+    for y in 0..side {
+        for x in 0..side {
+            let sx = x * img.width as usize / side;
+            let sy = y * img.height as usize / side;
+            let src = (sy * img.width as usize + sx) * 4;
+            let dst = (y * side + x) * 4;
+            for k in 0..4 {
+                out[dst + k] = img.bytes[src + k];
             }
         }
     }
-    Some(macroquad::miniquad::conf::Icon { small, medium, big })
 }
 
 pub fn tex_from_png(bytes: &[u8]) -> Texture2D {
