@@ -111,6 +111,9 @@ struct App {
     hovered: Option<usize>,
     hovered_sound: bool,
     used_touch: bool,
+    show_pad_hint: bool,
+    press_started_on_pad: bool,
+    pad_jump_edge: bool,
 }
 
 impl App {
@@ -134,6 +137,9 @@ impl App {
             hovered: None,
             hovered_sound: false,
             used_touch: false,
+            show_pad_hint: false,
+            press_started_on_pad: false,
+            pad_jump_edge: false,
         }
     }
 
@@ -183,14 +189,38 @@ impl App {
     // -- frame --------------------------------------------------------------
     fn update(&mut self, dt: f32) {
         self.clock += dt;
-        let ptr = screens::pointer_to_view(mouse_position());
-        self.pointer = ptr;
-        self.pressed = is_mouse_button_pressed(MouseButton::Left);
 
-        if !touches().is_empty() {
+        // ---- pointer: mouse for desktop, first finger for touch -----------
+        let mouse = mouse_position();
+        let mut ptr = screens::pointer_to_view(mouse);
+        let mut down = is_mouse_button_down(MouseButton::Left);
+        let mut pressed = is_mouse_button_pressed(MouseButton::Left);
+        let mut released = is_mouse_button_released(MouseButton::Left);
+        let mut touched_ids: Vec<u64> = Vec::new();
+        if let Some(t) = touches().first() {
+            // a finger that just landed is a fresh press
+            let p = screens::pointer_to_view((t.position.x, t.position.y));
+            ptr = p;
             self.used_touch = true;
             self.touch_mode = true;
+            touched_ids.push(t.id);
+            match t.phase {
+                TouchPhase::Started => {
+                    down = true;
+                    pressed = true;
+                }
+                TouchPhase::Moved | TouchPhase::Stationary => {
+                    down = true;
+                }
+                TouchPhase::Ended | TouchPhase::Cancelled => {
+                    released = true;
+                }
+            }
         }
+        self.pointer = ptr;
+        self.pressed = pressed;
+
+        // keyboard shortcuts
         if is_key_pressed(KeyCode::Escape) || is_key_pressed(KeyCode::P) {
             match self.screen {
                 Screen::Playing => self.screen = Screen::Paused,
@@ -202,20 +232,19 @@ impl App {
             self.sound = !self.sound;
         }
 
-        // clicks on the on-screen button list
+        // ---- on-screen buttons --------------------------------------------
         self.hovered = None;
-        let buttons = self.buttons();
-        for (i, b) in buttons.iter().enumerate() {
+        for (i, b) in self.buttons().iter().enumerate() {
             if b.rect.contains(ptr) {
                 self.hovered = Some(i);
             }
         }
-        // the sound button is the last circle on the menu and in the HUD
         self.hovered_sound = self
             .icon_rects()
             .last()
             .is_some_and(|r| r.contains(ptr));
-        if self.pressed {
+
+        if pressed && !self.press_started_on_pad {
             if let Some(i) = self.hovered {
                 self.on_button(i);
             } else if self.screen == Screen::Playing {
@@ -231,25 +260,24 @@ impl App {
                 self.sound = !self.sound;
             }
         }
+
         if self.screen == Screen::Menu
-            && (is_key_pressed(KeyCode::Space) || is_key_pressed(KeyCode::Enter))
+            && (is_key_pressed(KeyCode::Space)
+                || is_key_pressed(KeyCode::Enter)
+                || is_key_pressed(KeyCode::Z))
         {
             self.start_run();
         }
 
-        self.update_mouse_pads();
+        // ---- touch / mouse pads -------------------------------------------
+        self.update_pads(ptr, down, pressed, released);
+
         if self.screen == Screen::Playing {
             let (mut left, mut right, mut jump, mut jump_edge) = self.keys();
-            if self.touch_mode {
-                let (l, r, j, je) = self.touch_pads();
-                left |= l;
-                right |= r;
-                jump |= j;
-                jump_edge |= je;
-            }
             left |= self.held_left;
             right |= self.held_right;
             jump |= self.held_jump;
+            jump_edge |= self.pad_jump_edge;
 
             self.world.update_platforms(self.clock);
             self.world.update_timers(dt);
@@ -258,9 +286,47 @@ impl App {
                 .update_player(&mut self.player, left, right, jump, jump_edge, dt);
             self.handle_events(ev);
         }
+        self.pad_jump_edge = false;
 
         if self.screen == Screen::Playing || self.screen == Screen::Paused {
             self.camera.follow(self.player.pos, dt);
+        }
+    }
+
+    /// The on-screen pads work for a mouse as well as for fingers: whichever
+    /// pointer is inside a pad presses it.
+    fn update_pads(&mut self, ptr: Vec2, down: bool, pressed: bool, released: bool) {
+        let layout = screens::touch_layout();
+        if self.screen == Screen::Playing && layout.any(ptr) && !self.touch_mode {
+            self.show_pad_hint = true;
+        }
+        // clicking a pad with the mouse switches the game into touch mode, so
+        // the pads stay visible and playable exactly like on a phone
+        if pressed && self.screen == Screen::Playing && layout.any(ptr) {
+            self.touch_mode = true;
+            self.show_pad_hint = false;
+        }
+        let pads_visible = self.screen == Screen::Playing && self.touch_mode;
+        if pressed {
+            self.press_started_on_pad = pads_visible && layout.any(ptr);
+            if self.press_started_on_pad {
+                self.pad_jump_edge = layout.jump.contains(ptr);
+            }
+        }
+        if pads_visible && down {
+            if layout.left.contains(ptr) || layout.right.contains(ptr) {
+                self.held_right = layout.right.contains(ptr);
+                self.held_left = layout.left.contains(ptr);
+            }
+            if layout.jump.contains(ptr) {
+                self.held_jump = true;
+            }
+        }
+        if released || !down {
+            self.held_left = false;
+            self.held_right = false;
+            self.held_jump = false;
+            self.press_started_on_pad = false;
         }
     }
 
@@ -347,6 +413,8 @@ impl App {
         self.held_left = false;
         self.held_right = false;
         self.held_jump = false;
+        self.press_started_on_pad = false;
+        self.pad_jump_edge = false;
     }
 
     fn keys(&self) -> (bool, bool, bool, bool) {
@@ -357,30 +425,6 @@ impl App {
             || is_key_pressed(KeyCode::W)
             || is_key_pressed(KeyCode::Up)
             || is_key_pressed(KeyCode::Z);
-        (left, right, jump, edge)
-    }
-
-    fn touch_pads(&mut self) -> (bool, bool, bool, bool) {
-        let layout = screens::touch_layout();
-        let mut left = false;
-        let mut right = false;
-        let mut jump = false;
-        let mut edge = false;
-        for t in touches() {
-            let p = screens::pointer_to_view((t.position.x, t.position.y));
-            if layout.left.contains(p) {
-                left = true;
-            }
-            if layout.right.contains(p) {
-                right = true;
-            }
-            if layout.jump.contains(p) {
-                jump = true;
-                if t.phase == TouchPhase::Started {
-                    edge = true;
-                }
-            }
-        }
         (left, right, jump, edge)
     }
 
@@ -423,6 +467,10 @@ impl App {
                 self.held_jump || self.keys().2,
             );
         }
+        // desktop hint: the pads appear as soon as the player touches them
+        else if self.screen == Screen::Playing && self.show_pad_hint {
+            screens::draw_touch_controls(cv, false, false, false);
+        }
     }
 
     fn draw(&mut self) {
@@ -445,33 +493,6 @@ impl App {
                 draw_circle(sx, sy, 8.0 * k, Color::new(1., 1., 1., 0.30));
                 draw_circle(sx, sy, 3.5 * k, Color::new(1., 1., 1., 0.85));
             }
-        }
-    }
-}
-
-// The touch pads also work with a mouse on desktop: hold the left button on
-// them and the very same code path runs, so both input schemes stay in sync.
-impl App {
-    fn update_mouse_pads(&mut self) {
-        let layout = screens::touch_layout();
-        let down = is_mouse_button_down(MouseButton::Left);
-        if down && self.screen == Screen::Playing && !self.used_touch {
-            if layout.left.contains(self.pointer) {
-                self.held_left = true;
-                self.held_right = false;
-            }
-            if layout.right.contains(self.pointer) {
-                self.held_right = true;
-                self.held_left = false;
-            }
-            if layout.jump.contains(self.pointer) {
-                self.held_jump = true;
-            }
-        }
-        if !down {
-            self.held_left = false;
-            self.held_right = false;
-            self.held_jump = false;
         }
     }
 }

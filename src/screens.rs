@@ -456,6 +456,12 @@ pub struct TouchLayout {
     pub jump: Rect,
 }
 
+impl TouchLayout {
+    pub fn any(&self, p: Vec2) -> bool {
+        self.left.contains(p) || self.right.contains(p) || self.jump.contains(p)
+    }
+}
+
 pub fn touch_layout() -> TouchLayout {
     let size = 146.0;
     let y = VIEW_H - size - 46.0;

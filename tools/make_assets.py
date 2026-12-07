@@ -204,50 +204,105 @@ def build_player_strip(src, w, h):
 TILE_PX = 124  # texels per world unit (tile) at scale 1
 
 
-def resample_column(px, w, h, sx, sy):
-    return sample(px, w, h, sx, sy)
-
-
 def build_terrain():
-    """Flat 1-unit tiles: grass cap on top, dirt body, stone for deep rock."""
+    """Flat 1-unit tiles: grass cap on top, dirt body, stone for deep rock.
+
+    Everything is derived from the source PNGs in the repo root, but with a
+    little deterministic texture added so large areas of ground do not read as
+    a flat slab of colour.
+    """
     w, h, px = png_load(os.path.join(ROOT, "ground.png"))
 
     # the grass band of the source is flat in its left ~10%: use those columns as
     # the repeating tile so the surface never jumps between tiles
     flat_cols = [46, 47, 48, 49]
     grass_rows = 52
-    cap_h = int(TILE_PX * 0.42)
+    cap_h = int(TILE_PX * 0.34)
+
+    def rnd(x, y, salt=0):
+        """Deterministic value noise in [0, 1)."""
+        n = (x * 374761393 + y * 668265263 + salt * 1274126177) & 0xFFFFFFFF
+        n = (n ^ (n >> 13)) * 1274126177 & 0xFFFFFFFF
+        return ((n ^ (n >> 16)) & 0xFFFF) / 65536.0
 
     tile = bytearray(TILE_PX * TILE_PX * 4)
     for y in range(TILE_PX):
         for x in range(TILE_PX):
-            gr_cap = y < cap_h
             o = (y * TILE_PX + x) * 4
-            if gr_cap:
+            if y < cap_h:
                 sy = y * grass_rows / cap_h
                 c = px[(int(sy) * w + flat_cols[x % len(flat_cols)]) * 4 :][:4]
+                # darker lip where the grass meets the dirt
+                if y > cap_h - 7:
+                    k = 1.0 - (cap_h - y) / 7.0
+                    c = bytes(
+                        (int(c[0] * (1 - 0.35 * k)), int(c[1] * (1 - 0.35 * k)),
+                         int(c[2] * (1 - 0.35 * k)), 255)
+                    )
             else:
-                c = bytes((131, 88, 28, 255))
+                # dirt with soft speckles and a few pebbles
+                base = 0.86 + 0.28 * rnd(x // 3, y // 3, 1)
+                n = rnd(x, y, 2)
+                if n > 0.988:
+                    base *= 1.45  # pebble
+                elif n > 0.93:
+                    base *= 0.82
+                c = bytes(
+                    (
+                        min(255, int(131 * base)),
+                        min(255, int(88 * base)),
+                        min(255, int(28 * base)),
+                        255,
+                    )
+                )
             tile[o : o + 4] = c
     png_save(os.path.join(OUT_IMG, "grass.png"), TILE_PX, TILE_PX, bytes(tile))
 
+    # pure dirt: a darker, calmer version of the same body
     dirt = bytearray()
-    for _y in range(TILE_PX):
-        for _x in range(TILE_PX):
-            dirt += bytes((131, 88, 28, 255))
+    for y in range(TILE_PX):
+        for x in range(TILE_PX):
+            base = 0.78 + 0.26 * rnd(x // 4, y // 4, 3)
+            n = rnd(x, y, 4)
+            if n > 0.99:
+                base *= 1.35
+            elif n > 0.94:
+                base *= 0.88
+            dirt += bytes(
+                (
+                    min(255, int(118 * base)),
+                    min(255, int(78 * base)),
+                    min(255, int(26 * base)),
+                    255,
+                )
+            )
     png_save(os.path.join(OUT_IMG, "dirt.png"), TILE_PX, TILE_PX, bytes(dirt))
 
     sw, sh, spx = png_load(os.path.join(ROOT, "stone.png"))
-    # crop a calm patch of stone.png and clean the magenta glitches
+    # crop a calm patch of stone.png, clean the magenta glitches, add mortar
     patch = bytearray()
     fixed = 0
     for y in range(TILE_PX):
         for x in range(TILE_PX):
-            r, g, b, a = spx[((y + 240) * sw + x) * 4 : ((y + 240) * sw + x) * 4 + 4]
+            i = ((y + 240) * sw + x) * 4
+            r, g, b, a = spx[i : i + 4]
             if abs(r - b) > 60 or (r > 150 and b > 150):
                 r = g = b = 109
                 fixed += 1
-            patch += bytes((int(r), int(g), int(b), 255))
+            # brick pattern: two rows of blocks per tile
+            row = y * 2 // TILE_PX
+            off = 0 if row % 2 == 0 else TILE_PX // 4
+            mortar = (y % (TILE_PX // 2) < 3) or ((x + off) % (TILE_PX // 2) < 3)
+            k = 0.72 if mortar else 1.0
+            shade = 0.92 + 0.12 * rnd(x // 3, y // 3, 5)
+            patch += bytes(
+                (
+                    int(r * k * shade),
+                    int(g * k * shade),
+                    int(b * k * shade),
+                    255,
+                )
+            )
     print(f"  stone: cleaned {fixed} glitch pixels")
     png_save(os.path.join(OUT_IMG, "stone.png"), TILE_PX, TILE_PX, bytes(patch))
 
