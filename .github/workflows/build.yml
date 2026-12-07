@@ -7,16 +7,14 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
-  pages: write
-  id-token: write
+  contents: read
 
 env:
   CARGO_TERM_COLOR: always
 
 jobs:
   # ---------------------------------------------------------------------------
-  playable web build (wasm) -> also published to GitHub Pages from main
+  # playable web build (wasm)
   # ---------------------------------------------------------------------------
   wasm:
     name: wasm (browser)
@@ -44,10 +42,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: clatformer-web
-          path: dist
-      - uses: actions/upload-pages-artifact@v3
-        if: github.ref == 'refs/heads/main'
-        with:
           path: dist
 
   # ---------------------------------------------------------------------------
@@ -124,7 +118,6 @@ jobs:
             cp README.md LICENSE dist/clatformer-$t/
             (cd dist && zip -r clatformer-$t.zip clatformer-$t)
           done
-          # universal binary for people who don't know their arch
           mkdir -p dist/clatformer-macos-universal
           lipo -create -output dist/clatformer-macos-universal/clatformer \
             target/aarch64-apple-darwin/release/clatformer \
@@ -140,16 +133,30 @@ jobs:
             dist/clatformer-macos-universal.zip
 
   # ---------------------------------------------------------------------------
-  pages
+  # a single small zip with everything, so the result is one click away
   # ---------------------------------------------------------------------------
-  deploy-web:
-    name: deploy web build
-    needs: wasm
-    if: github.ref == 'refs/heads/main'
+  release-bundle:
+    name: collect artefacts
+    needs: [wasm, linux, windows, macos]
     runs-on: ubuntu-22.04
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      - id: deployment
-        uses: actions/deploy-pages@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - name: Pack
+        run: |
+          set -e
+          ls -R artifacts | head -50
+          mkdir -p out
+          cp artifacts/clatformer-web/clatformer.wasm out/ || true
+          cp artifacts/clatformer-web/index.html out/ || true
+          cp artifacts/clatformer-web/mq_js_bundle.js out/ || true
+          cp artifacts/clatformer-linux-x86_64/*.zip out/ || true
+          cp artifacts/clatformer-windows-x86_64/*.zip out/ || true
+          cp artifacts/clatformer-macos/*.zip out/ || true
+          (cd out && zip -r clatformer-all.zip . -x clatformer-all.zip)
+          ls -lh out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: clatformer-all
+          path: out/clatformer-all.zip
