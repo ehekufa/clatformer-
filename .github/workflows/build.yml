@@ -212,9 +212,9 @@ jobs:
 
   macos:
     name: macos (arm64 + intel)
-    # the account may not have macOS minutes; this job is best effort and does
-    # not block the downloadable bundle
-    continue-on-error: true
+    # macOS minutes are not always available in this account: the job is best
+    # effort and nothing depends on it, so a missing runner never blocks the
+    # downloadable bundle.
     runs-on: macos-14
     steps:
       - uses: actions/checkout@v4
