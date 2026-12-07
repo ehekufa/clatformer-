@@ -130,6 +130,12 @@ jobs:
           rustup toolchain install "$RUST_VER" --profile minimal
           cargo +"$RUST_VER" install --path . --locked
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+      - name: Add Android Rust targets
+        run: |
+          set -e
+          RUST_VER=$(grep '^channel' /tmp/cargo-quad-apk/rust-toolchain.toml | cut -d'"' -f2)
+          rustup target add --toolchain "$RUST_VER" \
+            aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
       - name: Build APK
         run: |
           set -o pipefail
