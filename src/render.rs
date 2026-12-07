@@ -482,6 +482,18 @@ pub fn draw_world(cv: &mut Canvas, world: &World, player: &Player, cam: &Camera,
 
     // ---- hero ------------------------------------------------------------
     draw_player(cv, world, player, cam, time);
+
+    // ---- particles (dust, sparkles) --------------------------------------
+    for part in &world.particles {
+        let p = to_screen(part.pos);
+        let a = part.fade() * part.color.a;
+        cv.circle(
+            p.x,
+            p.y,
+            (part.size * ppu).max(1.5),
+            Color::new(part.color.r, part.color.g, part.color.b, a),
+        );
+    }
 }
 
 fn draw_coin(cv: &mut Canvas, coin: &Coin, p: Vec2) {

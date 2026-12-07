@@ -85,18 +85,6 @@ pub fn text_left(text: &str, x: f32, cy: f32, size: f32, color: Color, font: &Fo
     d.width
 }
 
-pub fn text_centered(text: &str, cx: f32, cy: f32, size: f32, color: Color, font: &Font) -> f32 {
-    let w = text_width(text, font, size);
-    text_left(text, cx - w * 0.5, cy, size, color, font);
-    w
-}
-
-pub fn text_right(text: &str, right: f32, cy: f32, size: f32, color: Color, font: &Font) -> f32 {
-    let w = text_width(text, font, size);
-    text_left(text, right - w, cy, size, color, font);
-    w
-}
-
 pub fn spaced_width(text: &str, size: f32, spacing: f32, font: &Font) -> f32 {
     let n = text.chars().count();
     if n == 0 {
@@ -254,10 +242,7 @@ pub enum Icon {
     ArrowLeft,
     ArrowRight,
     ArrowUp,
-    Close,
     Trophy,
-    Coin,
-    Flag,
 }
 
 /// Vector icons, all defined inside a 1.0 radius circle around `c`.
@@ -336,28 +321,10 @@ pub fn draw_icon(icon: Icon, c: Vec2, s: f32, color: Color) {
             draw_line(c.x - s * 0.85, c.y + s * 0.5, c.x, c.y - s * 0.6, s * 0.3, color);
             draw_line(c.x, c.y - s * 0.6, c.x + s * 0.85, c.y + s * 0.5, s * 0.3, color);
         }
-        Icon::Close => {
-            draw_line(c.x - s * 0.65, c.y - s * 0.65, c.x + s * 0.65, c.y + s * 0.65, s * 0.2, color);
-            draw_line(c.x + s * 0.65, c.y - s * 0.65, c.x - s * 0.65, c.y + s * 0.65, s * 0.2, color);
-        }
         Icon::Trophy => {
             rounded_rect(c.x - s * 0.72, c.y - s * 0.95, s * 1.44, s * 0.8, s * 0.32, color);
             rounded_rect(c.x - s * 0.14, c.y - s * 0.28, s * 0.28, s * 0.62, 2.0, color);
             rounded_rect(c.x - s * 0.52, c.y + s * 0.42, s * 1.04, s * 0.3, s * 0.12, color);
-        }
-        Icon::Coin => {
-            draw_circle(c.x, c.y, s * 0.92, color);
-            draw_circle(c.x, c.y, s * 0.56, with_alpha(Theme::PANEL, 0.55));
-            rounded_rect(c.x - s * 0.1, c.y - s * 0.45, s * 0.2, s * 0.9, s * 0.1, color);
-        }
-        Icon::Flag => {
-            rounded_rect(c.x - s * 0.8, c.y - s * 0.95, s * 0.18, s * 1.9, 2.0, color);
-            draw_triangle(
-                c + vec2(-s * 0.62, -s * 0.9),
-                c + vec2(s * 0.85, -s * 0.5),
-                c + vec2(-s * 0.62, -s * 0.1),
-                color,
-            );
         }
     }
 }
@@ -425,15 +392,6 @@ impl Button {
     pub fn with_icon(mut self, icon: Icon) -> Button {
         self.icon = Some(icon);
         self
-    }
-    pub fn state(&self, pointer: Vec2, pressed: bool) -> ButtonState {
-        if !self.rect.contains(pointer) {
-            ButtonState::Idle
-        } else if pressed {
-            ButtonState::Held
-        } else {
-            ButtonState::Hover
-        }
     }
 }
 

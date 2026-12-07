@@ -138,10 +138,16 @@ pub struct Particle {
     pub pos: Vec2,
     pub vel: Vec2,
     pub life: f32,
-    pub max_life: f32,
     pub size: f32,
     pub color: Color,
     pub gravity: f32,
+}
+
+impl Particle {
+    /// 1 at birth, 0 at the end of its life.
+    pub fn fade(&self) -> f32 {
+        (self.life / 0.6).clamp(0.0, 1.0)
+    }
 }
 
 pub struct World {
@@ -851,7 +857,6 @@ pub fn spawn_dust(particles: &mut Vec<Particle>, feet: Vec2, n: usize) {
             pos: vec2(feet.x + rand::gen_range(-0.3, 0.3), feet.y - 0.08),
             vel: vec2(rand::gen_range(-1.8, 1.8), rand::gen_range(-1.4, 0.15)),
             life: 0.4,
-            max_life: 0.4,
             size: rand::gen_range(0.06, 0.16),
             color: Color::from_rgba(255, 255, 255, 200),
             gravity: 2.5,
@@ -867,7 +872,6 @@ pub fn spawn_sparkle(particles: &mut Vec<Particle>, at: Vec2, color: Color, n: u
             pos: at,
             vel: vec2(a.cos() * s, a.sin() * s),
             life: 0.6,
-            max_life: 0.6,
             size: rand::gen_range(0.06, 0.17),
             color,
             gravity: 2.2,
