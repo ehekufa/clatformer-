@@ -34,12 +34,12 @@ fullscreen = true
 opengles_version_major = 2
 opengles_version_minor = 0
 
-# Immersive full-screen mode, no title bar: the game draws its own HUD and the
-# touch pads must reach the very bottom edge of the screen.
-# (cargo-quad-apk patches this block into its generated MainActivity.)
+# Landscape only: the whole UI is authored for 16:9 and the pads live on the
+# left/right edges. cargo-quad-apk already emits `android:configChanges`, so we
+# must not repeat it here (a duplicate attribute breaks aapt2).
 [package.metadata.android.activity_attributes]
 "android:screenOrientation" = "landscape"
-"android:configChanges" = "orientation|screenSize|keyboardHidden|smallestScreenSize|screenLayout|uiMode"
+"android:resizeableActivity" = "false"
 
 [profile.release]
 opt-level = 3
