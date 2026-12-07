@@ -395,15 +395,16 @@ impl Button {
     }
 }
 
-/// Horizontal accent "sheen" used on top of the primary button.
-fn sheen(x: f32, y: f32, w: f32, h: f32) {
+/// Hairline highlight along the top edge of the primary button. It has to stay
+/// *above* the label baseline, otherwise white-on-white hides the caption.
+fn sheen(x: f32, y: f32, w: f32) {
     gradient_rect(
-        x,
-        y,
-        w,
-        h,
-        h * 0.5,
-        with_alpha(WHITE, 0.12),
+        x + w * 0.16,
+        y + 3.0,
+        w * 0.68,
+        4.0,
+        2.0,
+        with_alpha(WHITE, 0.34),
         with_alpha(WHITE, 0.0),
     );
 }
@@ -433,7 +434,7 @@ pub fn draw_button(button: &Button, state: ButtonState, font: &Font) {
                 );
             }
             gradient_rect(x, y, r.w, r.h, r.h * 0.5, Theme::CORAL, Theme::CORAL_LO);
-            sheen(x + 6.0, y + 4.0, r.w - 12.0, r.h * 0.46);
+            sheen(x, y, r.w);
             top_highlight(x, y, r.w, r.h * 0.5, 0.22);
         }
         ButtonKind::Secondary => {
