@@ -154,9 +154,12 @@ pub struct World {
     pub finish: Vec2,
     pub spawn: Vec2,
     pub total_coins: usize,
+    /// Pits: (x from, x to) ranges where the ground is missing. Rendering uses
+    /// them for the dark spiky drop, physics for the "you fell" check.
+    pub pits: Vec<(i32, i32)>,
 }
 
-const GROUND_TOP: i32 = 40;
+pub const GROUND_TOP: i32 = 40;
 
 pub fn build_world() -> World {
     let mut level = Level::new(LEVEL_W as i32, LEVEL_H as i32);
@@ -369,6 +372,14 @@ pub fn build_world() -> World {
     let finish_x = 195.0;
     let finish_y = level.top_of(finish_x as i32) as f32;
 
+    // pits are simply the gaps between the ground segments
+    let mut pits = Vec::new();
+    for pair in ground.windows(2) {
+        if pair[1].0 > pair[0].1 {
+            pits.push((pair[0].1, pair[1].0));
+        }
+    }
+
     let total_coins = coins.len();
     World {
         level,
@@ -378,8 +389,9 @@ pub fn build_world() -> World {
         platforms,
         particles: Vec::new(),
         finish: vec2(finish_x, finish_y),
-        spawn: vec2(2.5, GROUND_TOP as f32),
+        spawn: vec2(3.0, GROUND_TOP as f32),
         total_coins,
+        pits,
     }
 }
 
@@ -714,8 +726,8 @@ impl World {
             }
         }
 
-        // fell into a pit
-        if p.pos.y > LEVEL_H + 2.0 {
+        // fell into a pit: the hero is below the visible part of the level
+        if p.pos.y > (LEVEL_H - 2.0).max(1.0) {
             ev.fell = true;
             ev.hurt = true;
         }
@@ -888,7 +900,9 @@ impl Camera {
     pub fn follow(&mut self, focus: Vec2, dt: f32) {
         let world_w = crate::runtime::VIEW_W / PPU;
         let world_h = VIEW_UNITS_H;
-        let desired = vec2(focus.x + 1.8, focus.y - ART_H * 0.55);
+        // a little ahead of the hero (he faces right on the bright side) and
+        // slightly above his feet
+        let desired = vec2(focus.x + 2.2, focus.y - ART_H * 0.95);
         let k = 1.0 - (-7.5 * dt).exp();
         self.target += (desired - self.target) * k;
         self.target.x = self
@@ -917,11 +931,13 @@ impl Camera {
     }
 
     /// World point -> logical view pixel.
+    /// World -> logical view pixel. The world is Y-**down** (row 0 at the top,
+    /// ground at row 40), exactly like the tile grid, so both axes map 1:1.
     pub fn to_view(&self, w: Vec2) -> Vec2 {
         let c = self.target + self.jitter();
         vec2(
             (w.x - c.x) * PPU + crate::runtime::VIEW_W * 0.5,
-            crate::runtime::VIEW_H * 0.5 - (w.y - c.y) * PPU,
+            (w.y - c.y) * PPU + crate::runtime::VIEW_H * 0.5,
         )
     }
 }

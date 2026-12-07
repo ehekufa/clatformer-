@@ -3,8 +3,12 @@
 
 use macroquad::prelude::*;
 
-use crate::game::{Camera, Coin, Enemy, EnemyKind, Player, TileKind, World, PPU, VIEW_UNITS_H};
-use crate::runtime::{Assets, ART_FEET_X, ART_FEET_Y, ART_H, SHEET_CELL_H, SHEET_CELL_W};
+use crate::game::{
+    Camera, Coin, Enemy, EnemyKind, Player, TileKind, World, GROUND_TOP, LEVEL_H, PPU,
+};
+use crate::runtime::{
+    Assets, ART_FEET_X, ART_FEET_Y, ART_H, SHEET_CELL_H, SHEET_CELL_W, VIEW_H, VIEW_W,
+};
 use crate::scene::Scene;
 use crate::ui::{self, Theme};
 
@@ -284,138 +288,130 @@ impl<'a> Canvas<'a> {
 // ---------------------------------------------------------------------------
 
 pub fn draw_world(cv: &mut Canvas, world: &World, player: &Player, cam: &Camera, time: f32) {
-    // --- sky ---------------------------------------------------------------
-    cv.rect_gradient(0., 0., 1280., 720., 0., Theme::BG_TOP, Theme::BG_MID);
-
+    let ppu = PPU;
     let offset = cam.target;
+
+    // ---- sky -------------------------------------------------------------
+    cv.rect_gradient(0., 0., VIEW_W, 340.0, 0., Color::from_rgba(30, 44, 82, 255), Color::from_rgba(66, 62, 104, 255));
+    cv.rect_gradient(0., 340.0, VIEW_W, 380.0, 0., Color::from_rgba(66, 62, 104, 255), Color::from_rgba(48, 38, 60, 255));
+
+    // world -> screen, Y grows downwards in both spaces
     let origin = vec2(
-        640.0 - offset.x * PPU,
-        VIEW_UNITS_H * 0.5 * PPU + offset.y * PPU,
+        VIEW_W * 0.5 - offset.x * ppu,
+        VIEW_H * 0.5 - offset.y * ppu,
     );
-    let to_screen = |w: Vec2| vec2(origin.x + w.x * PPU, origin.y - w.y * PPU);
+    let to_screen = |w: Vec2| origin + w * ppu;
 
-    // sun glow
-    let sun = to_screen(vec2(32.0, 33.0));
-    cv.circle(sun.x, sun.y, 230.0, Color::from_rgba(255, 150, 70, 24));
-    cv.circle(sun.x, sun.y, 150.0, Color::from_rgba(255, 170, 90, 26));
-    cv.circle(sun.x, sun.y, 78.0, Color::from_rgba(255, 198, 124, 190));
+    // ---- moon + stars ----------------------------------------------------
+    let moon = vec2(VIEW_W * 0.76 - offset.x * 9.0, 122.0);
+    cv.circle(moon.x, moon.y, 96.0, Color::from_rgba(255, 240, 214, 16));
+    cv.circle(moon.x, moon.y, 58.0, Color::from_rgba(255, 242, 220, 40));
+    cv.circle(moon.x, moon.y, 36.0, Color::from_rgba(255, 248, 232, 232));
+    for i in 0..26 {
+        let sx = ((i as f32 * 197.0 + 61.0) % 1220.0) - offset.x * 4.0;
+        let sy = ((i as f32 * 83.0) % 250.0) + 12.0;
+        let tw = 0.5 + 0.5 * (time * 2.0 + i as f32).sin();
+        cv.circle(
+            sx.rem_euclid(1280.0),
+            sy,
+            1.6 + tw * 1.2,
+            Color::new(1., 1., 1., 0.18 + tw * 0.35),
+        );
+    }
 
-    // far hills, parallax
-    for layer in 0..2 {
-        let k = 0.22 + layer as f32 * 0.16;
-        let base = to_screen(vec2(0., 8.2)).y + layer as f32 * 14.0;
-        let color = if layer == 0 {
-            Color::from_rgba(31, 45, 79, 255)
-        } else {
-            Color::from_rgba(25, 37, 68, 255)
-        };
-        let shift = offset.x * PPU * k;
-        let mut x = -80.0 - (shift % 76.0);
-        while x < 1360.0 {
-            let wx = x + shift;
-            let hh = 96.0 + ((wx * 0.0035).sin() * 0.5 + 0.5) * 130.0 + layer as f32 * 26.0;
-            cv.rect(x - 4.0, base - hh, 48.0, hh + 14.0, color, 22.0);
-            x += 76.0;
+    // ---- hills, three parallax layers ------------------------------------
+    let layers = [
+        (0.16, 1.20, Color::from_rgba(38, 44, 84, 255), 250.0, 0.0),
+        (0.26, 1.05, Color::from_rgba(30, 34, 68, 255), 190.0, 60.0),
+        (0.40, 0.90, Color::from_rgba(24, 26, 52, 255), 130.0, 120.0),
+    ];
+    for (i, (k, scale, color, step, push)) in layers.iter().enumerate() {
+        // horizon sits just above the ground row, so the hills stay behind it
+        let base_y = to_screen(vec2(0., GROUND_TOP as f32)).y + 30.0 + push;
+        let shift = offset.x * ppu * (1.0 - k);
+        let mut x = -step - (shift % step);
+        while x < VIEW_W + *step {
+            let wob = ((x + shift) * 0.004 + i as f32 * 2.1).sin();
+            let hh = (150.0 + wob * 70.0) * scale;
+            cv.rect(x, base_y - hh, step + 2.0, VIEW_H - (base_y - hh) + 60.0, *color, 70.0);
+            x += step;
         }
     }
 
-    // clouds
-    for i in 0..5 {
-        let cx = ((i as f32 * 397.0 + time * (8.0 + i as f32 * 2.5)) % 1560.0) - 140.0;
-        let cy = 54.0 + (i as f32 * 83.0) % 170.0;
-        let x = cx - offset.x * PPU * 0.08;
-        let alpha = 0.10 + 0.03 * (i as f32 % 3.0);
-        let a = (alpha * 255.0) as u8;
-        cv.circle(x, cy, 48.0, Color::from_rgba(255, 255, 255, a));
-        cv.circle(x + 44.0, cy + 8.0, 34.0, Color::from_rgba(255, 255, 255, a.saturating_sub(20)));
-        cv.circle(x - 42.0, cy + 12.0, 30.0, Color::from_rgba(255, 255, 255, a.saturating_sub(30)));
-    }
-
-    // --- terrain -----------------------------------------------------------
-    let x0 = (offset.x - 660.0 / PPU).floor() as i32 - 1;
-    let x1 = (offset.x + 660.0 / PPU).ceil() as i32 + 1;
-    let y0 = (offset.y - VIEW_UNITS_H * 0.5).floor() as i32 - 1;
-    let y1 = (offset.y + VIEW_UNITS_H * 0.5).ceil() as i32 + 1;
+    // ---- terrain ---------------------------------------------------------
+    let x0 = (offset.x - VIEW_W * 0.5 / ppu).floor() as i32 - 1;
+    let x1 = (offset.x + VIEW_W * 0.5 / ppu).ceil() as i32 + 1;
+    let y0 = (offset.y - VIEW_H * 0.5 / ppu).floor() as i32 - 1;
+    let y1 = (offset.y + VIEW_H * 0.5 / ppu).ceil() as i32 + 1;
     for ty in y0..=y1 {
         for tx in x0..=x1 {
             let kind = match world.level.get(tx, ty) {
                 Some(k) => k,
                 None => continue,
             };
-            let p = to_screen(vec2(tx as f32, ty as f32 + 1.0));
+            let p = to_screen(vec2(tx as f32, ty as f32));
             let (src, tex): (&str, &Texture2D) = match kind {
                 TileKind::Grass => ("img/grass.png", &cv.a.tex_grass),
                 TileKind::Dirt => ("img/dirt.png", &cv.a.tex_dirt),
                 TileKind::Stone => ("img/stone.png", &cv.a.tex_stone),
             };
-            // tiny overlap hides seams between tiles when the camera is between pixels
-            cv.sprite(src, tex, 0., 0., 124., 124., p.x, p.y, PPU + 0.6, PPU + 0.6, false);
-            if ty == y0 + 1 && kind != TileKind::Grass && !world.level.solid(tx, ty - 1) {
-                cv.rect(p.x, p.y, PPU, 4.0, Color::from_rgba(255, 255, 255, 18), 0.0);
-            }
+            // the tiles are square and tile seamlessly; a hair of overlap
+            // avoids seams when the camera sits between pixels
+            cv.sprite(src, tex, 0., 0., 124., 124., p.x, p.y, ppu + 0.7, ppu + 0.7, false);
         }
     }
 
-    // --- pits --------------------------------------------------------------
-    for (gx0, gx1) in [
-        (28, 30),
-        (52, 58),
-        (78, 82),
-        (104, 108),
-        (126, 132),
-        (150, 154),
-        (176, 180),
-    ] {
-        let a = to_screen(vec2(gx0 as f32, 41.0));
-        let b = to_screen(vec2(gx1 as f32, 41.0));
-        let bottom = to_screen(vec2(0., 47.)).y;
-        for i in 0..14 {
-            let t = i as f32 / 13.0;
+    // ---- pits: dark drop with spikes at the bottom ------------------------
+    for (gx0, gx1) in &world.pits {
+        let a = to_screen(vec2(*gx0 as f32, GROUND_TOP as f32));
+        let b = to_screen(vec2(*gx1 as f32, GROUND_TOP as f32));
+        let bottom = to_screen(vec2(0., LEVEL_H - 2.0)).y;
+        let steps = 16;
+        for i in 0..steps {
+            let t = i as f32 / (steps - 1) as f32;
             let y = a.y + (bottom - a.y) * t;
+            let alpha = (235.0 * (1.0 - t * t * 0.75)) as u8;
             cv.rect(
                 a.x,
                 y,
                 b.x - a.x,
-                (bottom - a.y) / 14.0 + 1.5,
-                Color::from_rgba(7, 9, 17, (215.0 * (1.0 - t * t)) as u8),
+                (bottom - a.y) / steps as f32 + 1.5,
+                Color::from_rgba(9, 10, 20, alpha),
                 0.0,
             );
         }
-        // spikes at the bottom
-        let mut sx = a.x + 8.0;
-        while sx < b.x - 6.0 {
+        let mut sx = a.x + 10.0;
+        while sx < b.x - 10.0 {
             cv.tri(
-                vec2(sx, bottom - 4.0),
-                vec2(sx + 16.0, bottom - 4.0),
-                vec2(sx + 8.0, bottom - 30.0),
-                Color::from_rgba(126, 134, 154, 255),
+                vec2(sx, bottom),
+                vec2(sx + 22.0, bottom),
+                vec2(sx + 11.0, bottom - 34.0),
+                Color::from_rgba(120, 128, 150, 255),
             );
             cv.tri(
-                vec2(sx + 4.0, bottom - 6.0),
-                vec2(sx + 8.0, bottom - 6.0),
-                vec2(sx + 8.0, bottom - 24.0),
-                Color::from_rgba(170, 178, 198, 255),
+                vec2(sx + 6.0, bottom - 2.0),
+                vec2(sx + 11.0, bottom - 2.0),
+                vec2(sx + 11.0, bottom - 26.0),
+                Color::from_rgba(176, 184, 206, 255),
             );
-            sx += 18.0;
+            sx += 24.0;
         }
     }
 
-    // --- moving platforms --------------------------------------------------
+    // ---- moving platforms ------------------------------------------------
     for plat in &world.platforms {
         let p = to_screen(plat.pos);
-        let w = plat.size.x * PPU;
-        let h = plat.size.y * PPU;
-        cv.rect(p.x - 4.0, p.y + 4.0, w + 8.0, h + 5.0, Color::from_rgba(7, 9, 17, 110), 9.0);
-        cv.rect(p.x, p.y, w, h, Color::from_rgba(138, 148, 170, 255), 9.0);
-        cv.rect(p.x + 2.0, p.y + 2.0, w - 4.0, h * 0.40, Color::from_rgba(190, 198, 216, 255), 7.0);
-        cv.circle(p.x + 10.0, p.y + h + 2.0, 5.0, Color::from_rgba(88, 96, 116, 255));
-        cv.circle(p.x + w - 10.0, p.y + h + 2.0, 5.0, Color::from_rgba(88, 96, 116, 255));
+        let w = plat.size.x * ppu;
+        let h = plat.size.y * ppu;
+        cv.rect(p.x - 5.0, p.y + 5.0, w + 10.0, h + 6.0, Color::from_rgba(7, 9, 17, 120), 9.0);
+        cv.rect(p.x, p.y, w, h, Color::from_rgba(146, 156, 180, 255), 9.0);
+        cv.rect(p.x + 2.0, p.y + 2.0, w - 4.0, h * 0.42, Color::from_rgba(198, 206, 226, 255), 7.0);
     }
 
-    // --- checkpoints -------------------------------------------------------
+    // ---- checkpoints -----------------------------------------------------
     for cp in &world.checkpoints {
         let base = to_screen(cp.pos);
-        let top = base.y - 3.4 * PPU;
+        let top = base.y - 3.4 * ppu;
         cv.rect(base.x - 3.0, top, 6.0, base.y - top, Color::from_rgba(206, 212, 228, 255), 3.0);
         cv.circle(base.x, top + 5.0, 7.0, if cp.active { Theme::MINT } else { Theme::INK_DIM });
         let wave = (cp.phase * 4.0).sin() * 6.0;
@@ -426,35 +422,35 @@ pub fn draw_world(cv: &mut Canvas, world: &World, player: &Player, cam: &Camera,
         };
         cv.tri(
             vec2(base.x + 3.0, top + 12.0),
-            vec2(base.x + 37.0 + wave, top + 24.0),
-            vec2(base.x + 3.0, top + 36.0),
+            vec2(base.x + 40.0 + wave, top + 25.0),
+            vec2(base.x + 3.0, top + 38.0),
             flag_color,
         );
         if cp.active {
             let glow = 0.55 + 0.45 * (cp.phase * 3.0).sin().abs();
-            cv.circle(base.x, top + 5.0, 9.0, Color::new(0.34, 0.9, 0.62, glow * 0.45));
+            cv.circle(base.x, top + 5.0, 11.0, Color::new(0.34, 0.9, 0.62, glow * 0.40));
         }
     }
 
-    // --- finish flag -------------------------------------------------------
+    // ---- finish flag -----------------------------------------------------
     {
         let base = to_screen(world.finish);
-        let top = base.y - 5.2 * PPU;
-        cv.rect(base.x - 3.0, top, 6.0, base.y - top, Color::from_rgba(232, 238, 250, 255), 3.0);
-        cv.circle(base.x, top - 3.0, 9.0, Theme::GOLD);
-        let wave = (time * 5.0).sin() * 5.0;
-        let fw = 72.0;
-        let fh = 50.0;
+        let top = base.y - 5.4 * ppu;
+        cv.rect(base.x - 3.5, top, 7.0, base.y - top, Color::from_rgba(232, 238, 250, 255), 3.0);
+        cv.circle(base.x, top - 4.0, 10.0, Theme::GOLD);
+        let wave = (time * 5.0).sin() * 6.0;
+        let fw = 4.0 * ppu * 0.9;
+        let fh = 3.0 * ppu * 0.9;
         for row in 0..3 {
             for col in 0..4 {
                 let light = (row + col) % 2 == 0;
-                let px = base.x + 4.0 + col as f32 * fw / 4.0 + if row % 2 == 1 { wave } else { 0.0 };
-                let py = top + 6.0 + row as f32 * fh / 3.0;
+                let px = base.x + 5.0 + col as f32 * fw / 4.0 + if row % 2 == 1 { wave } else { 0.0 };
+                let py = top + 7.0 + row as f32 * fh / 3.0;
                 cv.rect(
                     px,
                     py,
-                    fw / 4.0 + 0.5,
-                    fh / 3.0 + 0.5,
+                    fw / 4.0 + 0.6,
+                    fh / 3.0 + 0.6,
                     if light {
                         Color::from_rgba(246, 249, 255, 255)
                     } else {
@@ -466,7 +462,7 @@ pub fn draw_world(cv: &mut Canvas, world: &World, player: &Player, cam: &Camera,
         }
     }
 
-    // --- coins -------------------------------------------------------------
+    // ---- coins -----------------------------------------------------------
     for coin in &world.coins {
         if coin.collected {
             continue;
@@ -474,7 +470,7 @@ pub fn draw_world(cv: &mut Canvas, world: &World, player: &Player, cam: &Camera,
         draw_coin(cv, coin, to_screen(coin.pos));
     }
 
-    // --- enemies -----------------------------------------------------------
+    // ---- enemies ---------------------------------------------------------
     for e in &world.enemies {
         let p = to_screen(e.pos);
         match e.kind {
@@ -484,23 +480,23 @@ pub fn draw_world(cv: &mut Canvas, world: &World, player: &Player, cam: &Camera,
         }
     }
 
-    // --- player ------------------------------------------------------------
+    // ---- hero ------------------------------------------------------------
     draw_player(cv, world, player, cam, time);
 }
 
 fn draw_coin(cv: &mut Canvas, coin: &Coin, p: Vec2) {
     let bob = (coin.phase * 2.4).sin() * 3.0;
     let p = p + vec2(0., bob);
-    let r = 12.0;
+    let r = PPU * 0.30;
     cv.circle(p.x + 1.5, p.y + 2.5, r, Color::from_rgba(130, 86, 12, 90));
     cv.circle(p.x, p.y, r, Theme::GOLD);
     cv.circle(p.x, p.y, r * 0.7, Color::from_rgba(255, 233, 148, 255));
     let shine = (coin.phase * 3.0).sin() * 0.5 + 0.5;
     cv.rect(
-        p.x - 4.5,
-        p.y - 5.0,
-        3.2,
-        10.0,
+        p.x - r * 0.38,
+        p.y - r * 0.42,
+        r * 0.26,
+        r * 0.84,
         Color::new(1., 1., 1., 0.45 + shine * 0.4),
         1.6,
     );
@@ -525,11 +521,19 @@ fn draw_slime(cv: &mut Canvas, e: &Enemy, p: Vec2, spiky: bool) {
     cv.rect(x + 2.0, y + 6.0, w, h * 0.75, Color::from_rgba(7, 9, 17, 70), w * 0.24);
     cv.rect(x, y, w, h, body, w * 0.23);
     cv.rect(x, y + h * 0.55, w, h * 0.45, dark, w * 0.23);
-    let ex = if e.vel.x > 0. { 2.5 } else { -2.5 };
-    cv.rect(x + w * 0.20 + ex, y + h * 0.34, 11.0, 14.0, WHITE, 5.0);
-    cv.rect(x + w * 0.58 + ex, y + h * 0.34, 11.0, 14.0, WHITE, 5.0);
-    cv.rect(x + w * 0.20 + ex + 2.5, y + h * 0.37, 5.0, 7.5, Color::from_rgba(24, 30, 44, 255), 3.0);
-    cv.rect(x + w * 0.58 + ex + 2.5, y + h * 0.37, 5.0, 7.5, Color::from_rgba(24, 30, 44, 255), 3.0);
+    let ex = if e.vel.x > 0. { w * 0.06 } else { -w * 0.06 };
+    let eye = (w * 0.14).max(3.0);
+    for side in [0.22f32, 0.60] {
+        cv.rect(x + w * side + ex, y + h * 0.34, eye, eye * 1.3, WHITE, eye * 0.45);
+        cv.rect(
+            x + w * side + ex + eye * 0.25,
+            y + h * 0.37,
+            eye * 0.45,
+            eye * 0.7,
+            Color::from_rgba(24, 30, 44, 255),
+            eye * 0.25,
+        );
+    }
     if spiky {
         for i in 0..4 {
             let sx = x + w * (0.16 + i as f32 * 0.22);
@@ -545,28 +549,29 @@ fn draw_slime(cv: &mut Canvas, e: &Enemy, p: Vec2, spiky: bool) {
 
 fn draw_bat(cv: &mut Canvas, e: &Enemy, p: Vec2) {
     let flap = (e.phase * 12.0).sin();
+    let u = PPU * 0.5;
     let body = Color::from_rgba(124, 100, 208, 255);
     let wing = Color::from_rgba(94, 74, 164, 255);
-    cv.rect(p.x - 20.0, p.y - 2.0, 40.0, 24.0, Color::from_rgba(7, 9, 17, 60), 12.0);
+    cv.rect(p.x - u * 0.9, p.y - u * 0.1, u * 1.8, u, Color::from_rgba(7, 9, 17, 60), u * 0.5);
     cv.tri(
-        vec2(p.x - 10.0, p.y - 2.0),
-        vec2(p.x - 46.0, p.y - 16.0 - flap * 9.0),
-        vec2(p.x - 42.0, p.y + 8.0),
+        vec2(p.x - u * 0.45, p.y - u * 0.1),
+        vec2(p.x - u * 2.0, p.y - u * 0.7 - flap * u * 0.4),
+        vec2(p.x - u * 1.8, p.y + u * 0.35),
         wing,
     );
     cv.tri(
-        vec2(p.x + 10.0, p.y - 2.0),
-        vec2(p.x + 46.0, p.y - 16.0 - flap * 9.0),
-        vec2(p.x + 42.0, p.y + 8.0),
+        vec2(p.x + u * 0.45, p.y - u * 0.1),
+        vec2(p.x + u * 2.0, p.y - u * 0.7 - flap * u * 0.4),
+        vec2(p.x + u * 1.8, p.y + u * 0.35),
         wing,
     );
-    cv.rect(p.x - 17.0, p.y - 13.0, 34.0, 25.0, body, 12.0);
-    cv.rect(p.x - 12.0, p.y - 17.0, 5.0, 9.0, body, 2.0);
-    cv.rect(p.x + 7.0, p.y - 17.0, 5.0, 9.0, body, 2.0);
-    cv.rect(p.x - 9.0, p.y - 4.0, 7.0, 8.0, WHITE, 3.0);
-    cv.rect(p.x + 3.0, p.y - 4.0, 7.0, 8.0, WHITE, 3.0);
-    cv.rect(p.x - 7.0, p.y - 2.0, 3.5, 4.0, Color::from_rgba(24, 30, 44, 255), 1.5);
-    cv.rect(p.x + 5.0, p.y - 2.0, 3.5, 4.0, Color::from_rgba(24, 30, 44, 255), 1.5);
+    cv.rect(p.x - u * 0.75, p.y - u * 0.55, u * 1.5, u * 1.05, body, u * 0.5);
+    cv.rect(p.x - u * 0.5, p.y - u * 0.75, u * 0.22, u * 0.38, body, u * 0.08);
+    cv.rect(p.x + u * 0.28, p.y - u * 0.75, u * 0.22, u * 0.38, body, u * 0.08);
+    cv.rect(p.x - u * 0.4, p.y - u * 0.18, u * 0.3, u * 0.34, WHITE, u * 0.12);
+    cv.rect(p.x + u * 0.12, p.y - u * 0.18, u * 0.3, u * 0.34, WHITE, u * 0.12);
+    cv.rect(p.x - u * 0.3, p.y - u * 0.09, u * 0.15, u * 0.17, Color::from_rgba(24, 30, 44, 255), 1.5);
+    cv.rect(p.x + u * 0.22, p.y - u * 0.09, u * 0.15, u * 0.17, Color::from_rgba(24, 30, 44, 255), 1.5);
 }
 
 fn draw_player(cv: &mut Canvas, world: &World, player: &Player, cam: &Camera, time: f32) {
@@ -585,7 +590,7 @@ fn draw_player(cv: &mut Canvas, world: &World, player: &Player, cam: &Camera, ti
     let sp = cam.to_view(vec2(player.pos.x, shadow_y));
     let drop = (screen.y - sp.y).max(0.0);
     let k = (1.0 - drop / (PPU * 7.0)).clamp(0.12, 1.0);
-    cv.circle(sp.x, sp.y - 2.0, 24.0 * k, Color::new(0.02, 0.03, 0.06, 0.30 * k));
+    cv.circle(sp.x, sp.y - 3.0, PPU * 0.5 * k, Color::new(0.02, 0.03, 0.06, 0.30 * k));
 
     let frame = player.anim_frame.min(5);
     // squash & stretch: landing flattens, rising stretches
@@ -598,12 +603,12 @@ fn draw_player(cv: &mut Canvas, world: &World, player: &Player, cam: &Camera, ti
     // The sprite cell is 68x70 and the hero is 2.6 units tall, so the drawn
     // height follows ART_H * PPU; the art keeps a little padding around the
     // body which is trimmed by ART_FEET_Y.
-    let art_px_h = ART_H * PPU * 1.06;
+    let art_px_h = ART_H * PPU * (1.0 / ART_FEET_Y);
     let h = art_px_h;
     let w = h * (SHEET_CELL_W / SHEET_CELL_H);
     // squash from the feet: the bottom edge stays put, the body gets shorter
     let draw_h = h * sq_y;
-    let top = screen.y - draw_h + (h - draw_h) * (1.0 - ART_FEET_Y);
+    let top = screen.y - draw_h * ART_FEET_Y;
     let x = screen.x - w * ART_FEET_X * sq_x + (1.0 - sq_x) * w * 0.5;
 
     let visible = player.invuln <= 0. || ((time * 18.0) as i32) % 2 == 0;
