@@ -1,0 +1,155 @@
+name: build
+
+on:
+  push:
+    branches: ["main", "arena/**"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  # ---------------------------------------------------------------------------
+  playable web build (wasm) -> also published to GitHub Pages from main
+  # ---------------------------------------------------------------------------
+  wasm:
+    name: wasm (browser)
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: wasm
+      - name: Build
+        run: cargo build --release --target wasm32-unknown-unknown
+      - name: Assemble site
+        run: |
+          set -e
+          mkdir -p dist
+          cp web/index.html dist/index.html
+          cp target/wasm32-unknown-unknown/release/clatformer.wasm dist/clatformer.wasm
+          curl -fsSL --retry 3 \
+            https://not-fl3.github.io/miniquad-samples/mq_js_bundle.js \
+            -o dist/mq_js_bundle.js
+          ls -lh dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: clatformer-web
+          path: dist
+      - uses: actions/upload-pages-artifact@v3
+        if: github.ref == 'refs/heads/main'
+        with:
+          path: dist
+
+  # ---------------------------------------------------------------------------
+  # desktop binaries
+  # ---------------------------------------------------------------------------
+  linux:
+    name: linux x86_64
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: linux
+      - name: Build
+        run: cargo build --release
+      - name: Package
+        run: |
+          set -e
+          mkdir -p dist/clatformer-linux
+          cp target/release/clatformer dist/clatformer-linux/
+          cp README.md LICENSE dist/clatformer-linux/
+          cd dist && zip -r clatformer-linux-x86_64.zip clatformer-linux
+      - uses: actions/upload-artifact@v4
+        with:
+          name: clatformer-linux-x86_64
+          path: dist/clatformer-linux-x86_64.zip
+
+  windows:
+    name: windows x86_64
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: windows
+      - name: Build
+        run: cargo build --release
+      - name: Package
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist/clatformer-windows | Out-Null
+          Copy-Item target/release/clatformer.exe dist/clatformer-windows/
+          Copy-Item README.md, LICENSE dist/clatformer-windows/
+          Compress-Archive -Path dist/clatformer-windows -DestinationPath dist/clatformer-windows-x86_64.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: clatformer-windows-x86_64
+          path: dist/clatformer-windows-x86_64.zip
+
+  macos:
+    name: macos (arm64 + intel)
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-apple-darwin,aarch64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: macos
+      - name: Build
+        run: |
+          set -e
+          cargo build --release --target aarch64-apple-darwin
+          cargo build --release --target x86_64-apple-darwin
+      - name: Package
+        run: |
+          set -e
+          for t in aarch64-apple-darwin x86_64-apple-darwin; do
+            mkdir -p dist/clatformer-$t
+            cp target/$t/release/clatformer dist/clatformer-$t/
+            cp README.md LICENSE dist/clatformer-$t/
+            (cd dist && zip -r clatformer-$t.zip clatformer-$t)
+          done
+          # universal binary for people who don't know their arch
+          mkdir -p dist/clatformer-macos-universal
+          lipo -create -output dist/clatformer-macos-universal/clatformer \
+            target/aarch64-apple-darwin/release/clatformer \
+            target/x86_64-apple-darwin/release/clatformer
+          cp README.md LICENSE dist/clatformer-macos-universal/
+          (cd dist && zip -r clatformer-macos-universal.zip clatformer-macos-universal)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: clatformer-macos
+          path: |
+            dist/clatformer-aarch64-apple-darwin.zip
+            dist/clatformer-x86_64-apple-darwin.zip
+            dist/clatformer-macos-universal.zip
+
+  # ---------------------------------------------------------------------------
+  pages
+  # ---------------------------------------------------------------------------
+  deploy-web:
+    name: deploy web build
+    needs: wasm
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-22.04
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

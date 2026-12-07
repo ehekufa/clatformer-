@@ -1,0 +1,22 @@
+[package]
+name = "clatformer"
+version = "0.1.0"
+edition = "2021"
+description = "Clatformer — a cosy little pixel platformer with keyboard, mouse and touch controls"
+license = "GPL-3.0-only"
+authors = ["ehekufa"]
+
+[dependencies]
+# macroquad = miniquad (windowing + GL/WebGL/WGPU backends) + a tiny 2D drawing
+# API. It ships no widget toolkit at all, so the whole interface in this game is
+# drawn by hand (src/ui.rs) on top of plain shapes and text.
+macroquad = { version = "0.4.16", default-features = false, features = ["audio"] }
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+
+[profile.release.package."*"]
+opt-level = 3
