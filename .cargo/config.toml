@@ -1,0 +1,5 @@
+# miniquad's wasm audio backend calls JS functions (audio_init, audio_play_buffer,
+# ...) that ship in mq_js_bundle.js. Rust's wasm linker does not know them at link
+# time, so they have to be declared as allowed undefined imports.
+[target.wasm32-unknown-unknown]
+rustflags = ["-C", "link-arg=--allow-undefined"]

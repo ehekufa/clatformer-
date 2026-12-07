@@ -26,16 +26,6 @@ enum Screen {
     Won,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Click {
-    Play,
-    Restart,
-    Resume,
-    Menu,
-    Sound,
-    Pause,
-}
-
 fn window_conf() -> Conf {
     let mut conf = runtime::window_conf();
     conf.icon = runtime::window_icon();
@@ -43,7 +33,7 @@ fn window_conf() -> Conf {
 }
 
 #[macroquad::main(window_conf)]
-async fn main() {
+pub async fn main() {
     let assets = Assets::load().await;
 
     if std::env::args().any(|a| a == "--dump-scene") {
@@ -52,7 +42,8 @@ async fn main() {
     }
 
     let mut app = App::new(assets);
-    if cfg!(target_os = "android") || cfg!(target_arch = "wasm32") {
+    // phones and browsers start with the on-screen pads visible
+    if cfg!(any(target_os = "android", target_os = "ios", target_arch = "wasm32")) {
         app.touch_mode = true;
     }
     loop {

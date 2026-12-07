@@ -7,10 +7,62 @@ license = "GPL-3.0-only"
 authors = ["ehekufa"]
 
 [dependencies]
-# macroquad = miniquad (windowing + GL/WebGL/WGPU backends) + a tiny 2D drawing
-# API. It ships no widget toolkit at all, so the whole interface in this game is
-# drawn by hand (src/ui.rs) on top of plain shapes and text.
+# macroquad = miniquad (windowing + GL/WebGL/OpenGL ES backends) + a tiny 2D
+# drawing API. It ships no widget toolkit at all, so the whole interface in this
+# game is drawn by hand (src/ui.rs) on top of plain shapes and text.
 macroquad = { version = "0.4.16", default-features = false, features = ["audio"] }
+
+# ---------------------------------------------------------------------------
+# Desktop / web executable. On Android the very same sources are compiled by
+# cargo-quad-apk into a cdylib that the Java activity loads (see below), so the
+# binary is simply skipped for that target.
+# ---------------------------------------------------------------------------
+[[bin]]
+name = "clatformer"
+path = "src/main.rs"
+required-features = ["desktop"]
+
+# Android shared library: the whole game lives in `clatformer_game`, the tiny
+# `lib.rs` shim only re-exports the entry points JNI looks for.
+[lib]
+name = "clatformer"
+path = "src/lib.rs"
+crate-type = ["cdylib"]
+required-features = ["android"]
+
+[features]
+default = ["desktop"]
+desktop = []
+android = []
+
+# ---------------------------------------------------------------------------
+# Android packaging (cargo quad-apk build --release [--lib]).
+#   cargo install --path <cargo-quad-apk checkout>   # needs Rust 1.95
+#   NDK_HOME=... ANDROID_HOME=... cargo quad-apk build --release --lib
+# ---------------------------------------------------------------------------
+[package.metadata.android]
+package_name = "rust.clatformer"
+label = "Clatformer"
+version_code = 1
+version_name = "0.1.0"
+android_version = 34
+target_sdk_version = 34
+min_sdk_version = 26
+build_targets = [
+    "aarch64-linux-android",
+    "armv7-linux-androideabi",
+    "x86_64-linux-android",
+]
+fullscreen = true
+opengles_version_major = 2
+opengles_version_minor = 0
+
+# Immersive full-screen mode, no title bar: the game draws its own HUD and the
+# touch pads must reach the very bottom edge of the screen.
+# (cargo-quad-apk patches this block into its generated MainActivity.)
+[package.metadata.android.activity_attributes]
+"android:screenOrientation" = "landscape"
+"android:configChanges" = "orientation|screenSize|keyboardHidden|smallestScreenSize|screenLayout|uiMode"
 
 [profile.release]
 opt-level = 3
