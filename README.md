@@ -29,15 +29,30 @@
 
 - **В браузере** — https://ehekufa.github.io/clatformer-/ (сборка публикуется
   из `main` через GitHub Pages).
-- **Сборки под Windows / Linux / macOS** — вкладка *Actions* →
-  артефакты `clatformer-windows-x86_64`, `clatformer-linux-x86_64`,
-  `clatformer-macos` (+ universal).
+- **Всё сразу одним архивом** — артефакт `clatformer-all` (~7 МБ): там APK для
+  Android, .zip для Windows и Linux и файлы веб-версии.
+- **Телефон (Android)** — артефакт `clatformer-android`: `clatformer.apk`.
+  Ставится на устройство как обычное приложение (разрешить установку из
+  неизвестных источников), запускается в ландшафте, кнопки `◀` `▶` и `▲`
+  появляются автоматически.
+- **Сборки под Windows / Linux** — `clatformer-windows-x86_64`,
+  `clatformer-linux-x86_64`; macOS-джоба собирает universal-бинарник, но на
+  бесплатных раннерах macOS не всегда выделяется. Артефакты лежат во вкладке
+  *Actions* у каждого запуска `build`.
 
 ## Собрать локально
 
 ```bash
 cargo run --release                 # десктоп
 cargo build --release --target wasm32-unknown-unknown   # wasm для браузера
+```
+
+Android собирается `cargo-quad-apk` (он компилирует тот же `src/main.rs` в
+`cdylib` и упаковывает APK):
+
+```bash
+cargo install --path <checkout of github.com/hoklims/cargo-quad-apk>
+NDK_HOME=... ANDROID_HOME=... cargo quad-apk build --release --bin clatformer
 ```
 
 Для wasm положите рядом с `index.html`: сам `clatformer.wasm` и
