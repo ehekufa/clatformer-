@@ -13,32 +13,9 @@ authors = ["ehekufa"]
 macroquad = { version = "0.4.16", default-features = false, features = ["audio"] }
 
 # ---------------------------------------------------------------------------
-# Desktop / web executable. On Android the very same sources are compiled by
-# cargo-quad-apk into a cdylib that the Java activity loads (see below), so the
-# binary is simply skipped for that target.
-# ---------------------------------------------------------------------------
-[[bin]]
-name = "clatformer"
-path = "src/main.rs"
-required-features = ["desktop"]
-
-# Android shared library: the whole game lives in `clatformer_game`, the tiny
-# `lib.rs` shim only re-exports the entry points JNI looks for.
-[lib]
-name = "clatformer"
-path = "src/lib.rs"
-crate-type = ["cdylib"]
-required-features = ["android"]
-
-[features]
-default = ["desktop"]
-desktop = []
-android = []
-
-# ---------------------------------------------------------------------------
-# Android packaging (cargo quad-apk build --release [--lib]).
+# Android packaging (cargo quad-apk build --release).
 #   cargo install --path <cargo-quad-apk checkout>   # needs Rust 1.95
-#   NDK_HOME=... ANDROID_HOME=... cargo quad-apk build --release --lib
+#   NDK_HOME=... ANDROID_HOME=... cargo quad-apk build --release --bin clatformer
 # ---------------------------------------------------------------------------
 [package.metadata.android]
 package_name = "rust.clatformer"

@@ -134,7 +134,7 @@ jobs:
         run: |
           set -o pipefail
           RUST_VER=$(grep '^channel' /tmp/cargo-quad-apk/rust-toolchain.toml | cut -d'"' -f2)
-          cargo +"$RUST_VER" quad-apk build --release --lib 2>&1 | tee apk.log
+          cargo +"$RUST_VER" quad-apk build --release --bin clatformer 2>&1 | tee apk.log
           mkdir -p dist
           find target/android-artifacts -name '*.apk' -exec cp {} dist/ \;
           ls -lh dist
