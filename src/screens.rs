@@ -91,12 +91,19 @@ fn panel(cv: &mut Canvas, x: f32, y: f32, w: f32, h: f32, r: f32) {
             y + k * 3.0,
             w,
             h,
-            r,
             Color::new(0.02, 0.02, 0.05, 0.13 * (1.0 - k / 7.0)),
-            0.0,
+            r,
         );
     }
     cv.rect(x, y, w, h, Theme::PANEL, r);
+    cv.rect(
+        x + r * 0.6,
+        y + 1.6,
+        w - r * 1.2,
+        1.6,
+        Color::new(1., 1., 1., 0.07),
+        0.8,
+    );
 }
 
 fn keycap(cv: &mut Canvas, x: f32, cy: f32, text: &str) -> f32 {
