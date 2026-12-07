@@ -135,14 +135,16 @@ CELL_W_SRC = 320.0      # crop width in source pixels
 CELL_H_SRC = 330.0      # crop height in source pixels
 SHADOW = (200, 200, 255)  # lavender shadow colour used in the source art
 
-# frame = (name, body lift in units, body sx scale, body sy scale)
+# frame = (name, body lift in units, head sx scale, head sy scale)
+# The lift is a *bob* of a few hundredths of a tile: the whole sprite is only
+# 2.6 units tall, so anything bigger pushes it out of its cell.
 FRAMES = [
-    ("stand", 0.0, 1.0, 1.0),
-    ("run_a", 1.6, 1.02, 0.98),
-    ("run_b", 3.2, 0.99, 1.02),
-    ("run_c", 1.6, 1.02, 0.98),
-    ("jump", 2.2, 0.95, 1.06),
-    ("fall", 0.0, 1.0, 1.04),
+    ("stand", 0.000, 1.00, 1.00),
+    ("run_a", 0.070, 1.03, 0.97),
+    ("run_b", 0.115, 0.99, 1.02),
+    ("run_c", 0.070, 1.03, 0.97),
+    ("jump", 0.130, 0.96, 1.05),
+    ("fall", 0.000, 1.00, 1.04),
 ]
 
 
@@ -173,12 +175,15 @@ def build_player_strip(src, w, h):
                 ux = (i + 0.5) / PXU - (cell_w / PXU) * 0.5
                 uy = (cell_h - j - 0.5) / PXU  # up is positive, feet at 0
 
-                in_body = uy > body_top_units - 0.01
-                if in_body:
-                    uy = (uy - pivot_y) / sy + pivot_y + lift
-                    ux = ux / sx
-                else:
-                    uy += lift  # the shadow stays where it is
+                # This loop walks the *output* cell, so the pose has to be
+                # undone to find the source pixel:
+                #   output = (source - pivot) * scale + pivot + lift
+                #     =>   source = (output - lift - pivot) / scale + pivot
+                in_head = uy > body_top_units + lift
+                uy -= lift
+                if in_head:
+                    uy = (uy - pivot_y) / sy + pivot_y
+                    ux /= sx
 
                 sxp = SRC_FEET_X + ux / UNITS_PER_SRC
                 syp = SRC_FEET_Y - uy / UNITS_PER_SRC

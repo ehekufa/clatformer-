@@ -445,7 +445,7 @@ fn sheen(x: f32, y: f32, w: f32, h: f32) {
         w,
         h,
         h * 0.5,
-        with_alpha(WHITE, 0.22),
+        with_alpha(WHITE, 0.12),
         with_alpha(WHITE, 0.0),
     );
 }
@@ -474,7 +474,7 @@ pub fn draw_button(button: &Button, state: ButtonState, font: &Font) {
                     with_alpha(Color::new(0.30, 0.03, 0.09, 1.0), 0.16),
                 );
             }
-            gradient_rect(x, y, r.w, r.h, r.h * 0.5, Theme::CORAL_HI, Theme::CORAL);
+            gradient_rect(x, y, r.w, r.h, r.h * 0.5, Theme::CORAL, Theme::CORAL_LO);
             sheen(x + 6.0, y + 4.0, r.w - 12.0, r.h * 0.46);
             top_highlight(x, y, r.w, r.h * 0.5, 0.22);
         }

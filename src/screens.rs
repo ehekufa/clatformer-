@@ -153,8 +153,8 @@ pub fn sound_icon(sound: bool) -> Icon {
 
 pub fn menu_buttons() -> Vec<Button> {
     vec![
-        Button::primary(MARGIN + 6.0, 508.0, 268.0, "Играть").with_icon(Icon::Play),
-        Button::secondary(MARGIN + 292.0, 508.0, 232.0, "Заново").with_icon(Icon::Restart),
+        Button::primary(72.0, 372.0, 396.0, "Играть").with_icon(Icon::Play),
+        Button::secondary(72.0, 448.0, 396.0, "Заново").with_icon(Icon::Restart),
     ]
 }
 
@@ -171,27 +171,26 @@ pub fn draw_menu(
 ) {
     draw_background(cv, time, time * 26.0);
 
-    // ---- wordmark --------------------------------------------------------
-    let logo_y = 214.0;
-    let display = &cv.a.font_display;
-
-    // soft plate behind the logo so it reads on top of the hills
+    // ---- logo plate ------------------------------------------------------
     cv.rect(
-        MARGIN - 26.0,
-        logo_y - 96.0,
-        760.0,
-        268.0,
-        Color::new(0.04, 0.05, 0.10, 0.28),
         40.0,
+        56.0,
+        668.0,
+        214.0,
+        Color::new(0.03, 0.04, 0.09, 0.30),
+        38.0,
     );
 
+    let display = &cv.a.font_display;
     let logo = "Clatformer";
-    let logo_w = ui::spaced_width(logo, 104.0, 1.5, display);
+    let logo_w = ui::spaced_width(logo, 100.0, 1.5, display);
+    let logo_cx = 40.0 + 28.0 + logo_w * 0.5;
+    let logo_cy = 148.0;
     cv.spaced_text(
         logo,
-        MARGIN + logo_w * 0.5,
-        logo_y + 6.0,
-        104.0,
+        logo_cx,
+        logo_cy + 5.0,
+        100.0,
         1.5,
         Color::new(0.05, 0.03, 0.06, 0.45),
         display,
@@ -199,23 +198,21 @@ pub fn draw_menu(
     );
     cv.spaced_text(
         logo,
-        MARGIN + logo_w * 0.5,
-        logo_y,
-        104.0,
+        logo_cx,
+        logo_cy,
+        100.0,
         1.5,
         Theme::INK,
         display,
         true,
     );
-
-    // a coral underline that hugs the wordmark
-    cv.rect(MARGIN + 4.0, logo_y + 62.0, 128.0, 10.0, Theme::CORAL, 5.0);
-    cv.rect(MARGIN + 140.0, logo_y + 62.0, 34.0, 10.0, Theme::GOLD, 5.0);
+    cv.rect(68.0, logo_cy + 62.0, 120.0, 10.0, Theme::CORAL, 5.0);
+    cv.rect(196.0, logo_cy + 62.0, 32.0, 10.0, Theme::GOLD, 5.0);
 
     cv.text(
-        "прыгай по платформам, собирай монетки и добеги до флага",
-        MARGIN + 4.0,
-        logo_y + 112.0,
+        "прыгай, собирай монетки и добеги до флага",
+        68.0,
+        logo_cy + 118.0,
         27.0,
         Theme::INK_DIM,
         &cv.a.font_body,
@@ -223,16 +220,16 @@ pub fn draw_menu(
     );
 
     // ---- hero ------------------------------------------------------------
-    let hero_h = 342.0;
+    let hero_h = 316.0;
     let hero_w = hero_h * 68.0 / 70.0;
-    let hero_x = 866.0;
-    let hero_y = 300.0;
-    let bob = (time * 2.1).sin() * 7.0;
+    let hero_x = 872.0;
+    let hero_y = 286.0;
+    let bob = (time * 2.1).sin() * 6.0;
     cv.circle(
         hero_x + hero_w * 0.5,
-        hero_y + hero_h + 14.0,
-        104.0,
-        Color::new(0.02, 0.02, 0.05, 0.35),
+        hero_y + hero_h + 16.0,
+        96.0,
+        Color::new(0.02, 0.02, 0.05, 0.32),
     );
     let frame = ((time * 3.2) as usize) % 3;
     cv.sprite(
@@ -249,46 +246,51 @@ pub fn draw_menu(
         false,
     );
 
-    // floating coins around the hero
     for i in 0..3 {
         let t = time * 1.3 + i as f32 * 2.1;
-        let x = hero_x + 34.0 + (t * 0.5).sin() * 46.0 + i as f32 * 92.0;
-        let y = hero_y - 40.0 + (t * 0.9).cos() * 22.0 + i as f32 * 26.0;
+        let x = hero_x + 26.0 + (t * 0.5).sin() * 40.0 + i as f32 * 88.0;
+        let y = hero_y - 34.0 + (t * 0.9).cos() * 18.0 + i as f32 * 30.0;
         cv.circle(x, y, 13.0, Theme::GOLD);
         cv.circle(x, y, 8.6, Color::from_rgba(255, 236, 160, 255));
         cv.rect(x - 2.0, y - 5.0, 2.6, 10.0, Color::new(1., 1., 1., 0.7), 1.2);
     }
 
     // ---- action card -----------------------------------------------------
-    panel(cv, MARGIN - 26.0, 470.0, 560.0, 190.0, 30.0);
-
+    panel(cv, 40.0, 300.0, 460.0, 240.0, 32.0);
     cv.text(
         "Готов к забегу?",
-        MARGIN + 10.0,
-        494.0,
+        70.0,
+        336.0,
         25.0,
-        Theme::INK,
+        Theme::INK_DIM,
         &cv.a.font_display,
         Align::Left,
     );
     draw_button_row(cv, &menu_buttons(), hovered);
 
-    // ---- controls card ---------------------------------------------------
-    let cx = 792.0;
-    let cy = 470.0;
-    panel(cv, cx, cy, 440.0, 190.0, 30.0);
-    ui::section_label("УПРАВЛЕНИЕ", cx + 28.0, cy + 32.0, &cv.a.font_ui, Theme::INK_FAINT);
-    hint_line(cv, cx + 28.0, cy + 78.0, &["A", "D"], "бег");
-    hint_line(cv, cx + 28.0, cy + 124.0, &["Space"], "прыжок");
-    hint_line(cv, cx + 28.0, cy + 166.0, &["Esc"], "пауза");
+    // ---- controls strip --------------------------------------------------
+    panel(cv, 40.0, 568.0, 740.0, 124.0, 30.0);
+    hint_line(cv, 70.0, 606.0, &["A", "D"], "бег");
+    hint_line(cv, 70.0, 652.0, &["Space"], "прыжок");
+    hint_line(cv, 420.0, 606.0, &["Esc"], "пауза");
+    hint_line(cv, 420.0, 652.0, &["M"], "звук");
     cv.text(
-        "на телефоне —\nкнопки внизу",
-        cx + 300.0,
-        cy + 100.0,
-        20.0,
+        "на телефоне —",
+        604.0,
+        610.0,
+        19.0,
         Theme::INK_FAINT,
         &cv.a.font_body,
-        Align::Center,
+        Align::Left,
+    );
+    cv.text(
+        "кнопки внизу",
+        604.0,
+        638.0,
+        19.0,
+        Theme::INK_FAINT,
+        &cv.a.font_body,
+        Align::Left,
     );
 
     // ---- sound toggle ----------------------------------------------------
@@ -309,7 +311,7 @@ pub fn draw_menu(
 
     cv.text(
         "v0.1 · Rust + macroquad",
-        VIEW_W - MARGIN,
+        VIEW_W - 40.0,
         VIEW_H - 26.0,
         18.0,
         Theme::INK_FAINT,

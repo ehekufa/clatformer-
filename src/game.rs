@@ -20,7 +20,7 @@ pub const ACCEL_GROUND: f32 = 78.0;
 pub const ACCEL_AIR: f32 = 46.0;
 pub const FRICTION: f32 = 88.0;
 pub const TURN_BOOST: f32 = 1.7;
-pub const JUMP_VEL: f32 = 16.0;
+pub const JUMP_VEL: f32 = 17.0;
 pub const COYOTE_TIME: f32 = 0.10;
 pub const JUMP_BUFFER: f32 = 0.13;
 pub const MAX_FALL: f32 = 24.0;
@@ -453,7 +453,8 @@ impl Player {
 }
 
 fn tile_rect(x: i32, y: i32) -> Rect {
-    Rect::new(x as f32 + 0.02, y as f32 + 0.02, 0.96, 0.96)
+    // full tile: no cracks the player could slip into at seams
+    Rect::new(x as f32, y as f32, 1.0, 1.0)
 }
 
 fn collides(level: &Level, rect: Rect) -> bool {
