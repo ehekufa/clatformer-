@@ -282,7 +282,7 @@ impl Ui {
                     w - 12.0,
                     h * 0.34,
                     radius * 0.6,
-                    with_alpha(Color::WHITE, if held { 0.08 } else { 0.16 }),
+                    with_alpha(WHITE, if held { 0.08 } else { 0.16 }),
                 );
             }
             ButtonKind::Secondary => {

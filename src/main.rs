@@ -15,7 +15,7 @@ use macroquad::prelude::*;
 
 use game::{Camera, Player, World};
 use render::Canvas;
-use runtime::{Assets, VIEW_W};
+use runtime::{Assets, VIEW_H, VIEW_W};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Screen {
@@ -78,13 +78,13 @@ fn dump_scenes(assets: &Assets) {
         if only != "all" && only != state {
             continue;
         }
-        let mut app = App::new(assets);
+        let mut app = App::new(assets.clone());
         app.enter_state(state);
         let mut scene = scene::Scene::default();
         scene.w = VIEW_W;
         scene.h = VIEW_H;
         let mut cv = Canvas {
-            a: assets,
+            a: &app.assets,
             scene: Some(&mut scene),
             view: Rect::new(0., 0., VIEW_W, VIEW_H),
         };
@@ -392,7 +392,7 @@ impl App {
         if let Some(sound) = tag.sound(&self.assets) {
             play_sound(
                 &sound,
-                PlaySoundParams {
+                macroquad::audio::PlaySoundParams {
                     looped: false,
                     volume: 0.55,
                 },

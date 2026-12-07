@@ -511,8 +511,8 @@ fn draw_slime(cv: &mut Canvas, e: &Enemy, p: Vec2, spiky: bool) {
     cv.rect(x, y, w, h, body, w * 0.23);
     cv.rect(x, y + h * 0.55, w, h * 0.45, dark, w * 0.23);
     let ex = if e.vel.x > 0. { 2.5 } else { -2.5 };
-    cv.rect(x + w * 0.20 + ex, y + h * 0.34, 11.0, 14.0, Color::WHITE, 5.0);
-    cv.rect(x + w * 0.58 + ex, y + h * 0.34, 11.0, 14.0, Color::WHITE, 5.0);
+    cv.rect(x + w * 0.20 + ex, y + h * 0.34, 11.0, 14.0, WHITE, 5.0);
+    cv.rect(x + w * 0.58 + ex, y + h * 0.34, 11.0, 14.0, WHITE, 5.0);
     cv.rect(x + w * 0.20 + ex + 2.5, y + h * 0.37, 5.0, 7.5, Color::from_rgba(24, 30, 44, 255), 3.0);
     cv.rect(x + w * 0.58 + ex + 2.5, y + h * 0.37, 5.0, 7.5, Color::from_rgba(24, 30, 44, 255), 3.0);
     if spiky {
@@ -548,8 +548,8 @@ fn draw_bat(cv: &mut Canvas, e: &Enemy, p: Vec2) {
     cv.rect(p.x - 17.0, p.y - 13.0, 34.0, 25.0, body, 12.0);
     cv.rect(p.x - 12.0, p.y - 17.0, 5.0, 9.0, body, 2.0);
     cv.rect(p.x + 7.0, p.y - 17.0, 5.0, 9.0, body, 2.0);
-    cv.rect(p.x - 9.0, p.y - 4.0, 7.0, 8.0, Color::WHITE, 3.0);
-    cv.rect(p.x + 3.0, p.y - 4.0, 7.0, 8.0, Color::WHITE, 3.0);
+    cv.rect(p.x - 9.0, p.y - 4.0, 7.0, 8.0, WHITE, 3.0);
+    cv.rect(p.x + 3.0, p.y - 4.0, 7.0, 8.0, WHITE, 3.0);
     cv.rect(p.x - 7.0, p.y - 2.0, 3.5, 4.0, Color::from_rgba(24, 30, 44, 255), 1.5);
     cv.rect(p.x + 5.0, p.y - 2.0, 3.5, 4.0, Color::from_rgba(24, 30, 44, 255), 1.5);
 }

@@ -2,6 +2,7 @@
 //! font/asset registry. Everything here is immutable during a frame.
 
 use macroquad::miniquad::conf::Conf;
+use macroquad::audio::{load_sound_from_bytes, Sound};
 use macroquad::prelude::*;
 
 pub const GAME_TITLE: &str = "Clatformer";
@@ -29,6 +30,7 @@ pub fn window_conf() -> Conf {
 }
 
 /// Everything loaded once in `main`.
+#[derive(Clone)]
 pub struct Assets {
     pub font_display: Font,
     pub font_ui: Font,
@@ -41,6 +43,7 @@ pub struct Assets {
     pub snd: Sfx,
 }
 
+#[derive(Clone)]
 pub struct Sfx {
     pub jump: Option<Sound>,
     pub land: Option<Sound>,
@@ -128,7 +131,13 @@ pub fn window_icon() -> Option<macroquad::miniquad::conf::Icon> {
                 let sy = y * img.height as usize / side as usize;
                 let so = (sy * img.width as usize + sx) * 4;
                 let o = (y * side as usize + x) * 4;
-                buf[o..o + 4].copy_from_slice(&img.bytes[so..so + 4]);
+                let px = [
+                    img.bytes[so],
+                    img.bytes[so + 1],
+                    img.bytes[so + 2],
+                    img.bytes[so + 3],
+                ];
+                buf[o..o + 4].copy_from_slice(&px);
             }
         }
     }

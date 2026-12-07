@@ -50,18 +50,18 @@ pub fn draw_button(cv: &mut Canvas, b: &Button, hover: bool, held: bool) {
                 y,
                 w,
                 h,
-                rad,
                 if hover {
                     Theme::PANEL_LIGHT
                 } else {
                     Color::from_rgba(30, 38, 60, 255)
                 },
+                rad,
             );
             cv.rect(x + 3.0, y + 2.0, w - 6.0, 2.0, Color::new(1., 1., 1., 0.07), 1.0);
         }
         ButtonKind::Ghost => {
             if hover {
-                cv.rect(x, y, w, h, rad, Color::new(1., 1., 1., 0.07));
+                cv.rect(x, y, w, h, Color::new(1., 1., 1., 0.07), rad);
             }
         }
         ButtonKind::Danger => {
