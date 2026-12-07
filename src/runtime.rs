@@ -53,17 +53,19 @@ pub struct Sfx {
     pub checkpoint: Option<Sound>,
 }
 
-/// Player sprite geometry, in game units (1 unit ~= one tile).
-pub const ART_W: f32 = 8.4;
-pub const ART_H: f32 = 24.5;
+/// Player sprite geometry, in game units (1 unit == 1 tile).
+/// The hero is 2.6 tiles tall and the sprite cell is 68x70 px, which makes him
+/// 2.53 tiles wide; these are *world* units, not pixels.
+pub const ART_W: f32 = 2.53;
+pub const ART_H: f32 = 2.6;
 /// Where the feet / body centre sit inside a sprite frame (fractions of frame).
 pub const ART_FEET_X: f32 = 0.5;
 pub const ART_FEET_Y: f32 = 0.968;
 
 /// 6 frames laid out in one row: stand, run a/b/c, jump, fall.
 pub const SHEET_FRAMES: usize = 6;
-pub const SHEET_CELL_W: f32 = 123.0;
-pub const SHEET_CELL_H: f32 = 127.0;
+pub const SHEET_CELL_W: f32 = 68.0;
+pub const SHEET_CELL_H: f32 = 70.0;
 
 impl Assets {
     pub async fn load() -> Assets {

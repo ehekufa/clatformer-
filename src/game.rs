@@ -10,16 +10,20 @@ use crate::runtime::{ART_H, ART_W};
 pub const LEVEL_W: f32 = 200.0;
 pub const LEVEL_H: f32 = 46.0;
 
-// Tuned together: jump apex is JUMP_VEL^2 / (2 * GRAVITY) ~= 3.05 units.
-pub const GRAVITY: f32 = 42.0;
-pub const MOVE_SPEED: f32 = 7.2;
-pub const ACCEL_GROUND: f32 = 60.0;
-pub const ACCEL_AIR: f32 = 40.0;
-pub const FRICTION: f32 = 70.0;
+// Tuned together, in tiles and seconds (1 unit == 1 tile, a tile is 45 px on
+// the 720p view). Jump apex is JUMP_VEL^2 / (2 * GRAVITY) ~= 2.9 tiles, i.e. the
+// hero clears his own height; the run tops out at MOVE_SPEED and decays fast
+// enough that landing does not feel like ice.
+pub const GRAVITY: f32 = 44.0;
+pub const MOVE_SPEED: f32 = 7.4;
+pub const ACCEL_GROUND: f32 = 78.0;
+pub const ACCEL_AIR: f32 = 46.0;
+pub const FRICTION: f32 = 88.0;
+pub const TURN_BOOST: f32 = 1.7;
 pub const JUMP_VEL: f32 = 16.0;
 pub const COYOTE_TIME: f32 = 0.10;
 pub const JUMP_BUFFER: f32 = 0.13;
-pub const MAX_FALL: f32 = 22.0;
+pub const MAX_FALL: f32 = 24.0;
 pub const HURT_TIME: f32 = 0.65;
 pub const KNOCKBACK: f32 = 6.5;
 
@@ -416,16 +420,23 @@ impl Player {
         }
     }
 
+    /// Player `pos` is the point between the feet. The collision box is
+    /// deliberately narrower than the art and a little shorter, so the hero
+    /// does not snag on the corners of a tile and can walk under low ledges.
     pub fn half_w(&self) -> f32 {
-        ART_W * 0.42
+        ART_W * 0.34
+    }
+
+    pub fn body_h(&self) -> f32 {
+        ART_H * 0.94
     }
 
     pub fn rect(&self) -> Rect {
         Rect::new(
             self.pos.x - self.half_w(),
-            self.pos.y - ART_H,
+            self.pos.y - self.body_h(),
             self.half_w() * 2.,
-            ART_H,
+            self.body_h(),
         )
     }
 
@@ -500,106 +511,89 @@ impl World {
         dt: f32,
     ) -> StepEvents {
         let mut ev = StepEvents::default();
+        if dt <= 0.0 {
+            return ev;
+        }
+        // Fixed-ish substeps: fast falls and low frame rates must not tunnel
+        // through a floor (a tile is 1 unit, we never move more than a third).
+        let steps = ((dt / 0.016).ceil() as usize).clamp(1, 4);
+        let h = dt / steps as f32;
+
         let dx = (right as i32 - left as i32) as f32;
         if dx != 0. {
             p.facing = dx;
         }
-
-        // horizontal movement
-        let accel = if p.on_ground { ACCEL_GROUND } else { ACCEL_AIR };
-        if dx != 0. {
-            p.vel.x += dx * accel * dt;
-        } else if p.on_ground {
-            let drop = FRICTION * dt;
-            p.vel.x = if p.vel.x.abs() <= drop {
-                0.
-            } else {
-                p.vel.x - p.vel.x.signum() * drop
-            };
-        }
-        p.vel.x = p.vel.x.clamp(-MOVE_SPEED, MOVE_SPEED);
-        p.vel.y = (p.vel.y + GRAVITY * dt).min(MAX_FALL);
-
-        // coyote time + jump buffer
-        if p.on_ground {
-            p.coyote = COYOTE_TIME;
-        } else {
-            p.coyote -= dt;
-        }
         if jump_pressed {
             p.buffer = JUMP_BUFFER;
-        } else {
-            p.buffer -= dt;
-        }
-        if p.buffer > 0. && p.coyote > 0. {
-            p.vel.y = -JUMP_VEL;
-            p.buffer = 0.;
-            p.coyote = 0.;
-            p.on_ground = false;
-            ev.jumped = true;
-            spawn_dust(&mut self.particles, p.pos, 5);
-        }
-        // release the button early for a shorter hop
-        if !jump && p.vel.y < 0. {
-            p.vel.y += GRAVITY * 2.0 * dt;
         }
 
-        // horizontal collision
-        let mut rect = p.rect();
-        rect.x += p.vel.x * dt;
-        if collides(&self.level, rect) {
-            if p.vel.x > 0. {
-                let edge = (rect.x + rect.w).floor();
-                rect.x = edge - rect.w - 0.001;
-            } else if p.vel.x < 0. {
-                let edge = rect.x.floor();
-                rect.x = edge + 1.0 + 0.001;
+        for _ in 0..steps {
+            // ---- horizontal speed ------------------------------------------
+            let accel = if p.on_ground { ACCEL_GROUND } else { ACCEL_AIR };
+            if dx != 0. {
+                // turning around gets a little extra bite, otherwise the hero
+                // keeps sliding in the old direction for a few frames
+                let boost = if p.vel.x * dx < 0. { TURN_BOOST } else { 1.0 };
+                p.vel.x += dx * accel * boost * h;
+            } else if p.on_ground {
+                let drop = FRICTION * h;
+                p.vel.x = if p.vel.x.abs() <= drop {
+                    0.
+                } else {
+                    p.vel.x - p.vel.x.signum() * drop
+                };
+            } else {
+                let drop = FRICTION * 0.25 * h;
+                p.vel.x = if p.vel.x.abs() <= drop {
+                    0.
+                } else {
+                    p.vel.x - p.vel.x.signum() * drop
+                };
             }
-            p.vel.x = 0.;
-        }
-        p.pos.x = rect.x + rect.w * 0.5;
+            p.vel.x = p.vel.x.clamp(-MOVE_SPEED, MOVE_SPEED);
 
-        // vertical collision
-        rect = p.rect();
-        rect.y += p.vel.y * dt;
-        let mut grounded = false;
-        if collides(&self.level, rect) {
-            if p.vel.y > 0. {
-                let edge = (rect.y + rect.h).floor();
-                rect.y = edge - rect.h - 0.001;
-                grounded = true;
-            } else if p.vel.y < 0. {
-                let edge = rect.y.floor();
-                rect.y = edge + 1.0 + 0.001;
+            // ---- timers ----------------------------------------------------
+            if p.on_ground {
+                p.coyote = COYOTE_TIME;
+            } else {
+                p.coyote = (p.coyote - h).max(0.);
             }
-            p.vel.y = 0.;
-        }
-        p.pos.y = rect.y + rect.h;
+            p.buffer = (p.buffer - h).max(0.);
 
-        // moving platforms work like one-way floors
-        let feet = p.rect();
-        for plat in &self.platforms {
-            let prect = Rect::new(plat.pos.x, plat.pos.y, plat.size.x, plat.size.y);
-            if feet.overlaps(&prect)
-                && p.vel.y >= 0.
-                && p.pos.y <= prect.y + prect.h * 0.85
-            {
-                p.pos.y = prect.y;
-                p.vel.y = 0.;
-                grounded = true;
-            }
-        }
-
-        if grounded {
-            p.coyote = COYOTE_TIME;
-            if !p.was_on_ground {
-                p.landing = 0.18;
-                ev.landed = true;
+            // ---- jump ------------------------------------------------------
+            if p.buffer > 0. && p.coyote > 0. {
+                p.vel.y = -JUMP_VEL;
+                p.buffer = 0.;
+                p.coyote = 0.;
+                p.on_ground = false;
+                ev.jumped = true;
                 spawn_dust(&mut self.particles, p.pos, 5);
             }
+            // a short tap gives a shorter hop
+            let grav = GRAVITY * if !jump && p.vel.y < 0. { 2.1 } else { 1.0 };
+            p.vel.y = (p.vel.y + grav * h).min(MAX_FALL);
+
+            // ---- move & resolve -------------------------------------------
+            let mut grounded = false;
+            self.move_x(p, h);
+            grounded |= self.move_y(p, h);
+            grounded |= self.snap_to_floor(p);
+            grounded |= self.ride_platforms(p);
+
+            if grounded {
+                p.coyote = COYOTE_TIME;
+                if p.vel.y > 0. {
+                    p.vel.y = 0.;
+                }
+                if !p.was_on_ground {
+                    p.landing = 0.18;
+                    ev.landed = true;
+                    spawn_dust(&mut self.particles, p.pos, 5);
+                }
+            }
+            p.on_ground = grounded;
+            p.was_on_ground = grounded;
         }
-        p.on_ground = grounded;
-        p.was_on_ground = grounded;
 
         if p.hurt > 0. {
             p.hurt -= dt;
@@ -615,7 +609,7 @@ impl World {
         if !p.on_ground {
             p.anim_frame = if p.vel.y < 0. { 4 } else { 5 };
         } else if p.vel.x.abs() > 0.5 {
-            p.anim_time += dt * p.vel.x.abs() * 1.6;
+            p.anim_time += dt * (2.5 + p.vel.x.abs() * 0.9);
             p.anim_frame = 1 + (p.anim_time as usize % 3);
         } else {
             p.anim_time = 0.;
@@ -738,6 +732,97 @@ impl World {
         }
 
         ev
+    }
+
+    /// Horizontal sweep: move by `vel.x * h`, then push out of whatever tile
+    /// the box ended up inside.
+    fn move_x(&mut self, p: &mut Player, h: f32) {
+        let dx = p.vel.x * h;
+        if dx == 0. {
+            return;
+        }
+        p.pos.x += dx;
+        let r = p.rect();
+        if !collides(&self.level, r) {
+            return;
+        }
+        if dx > 0. {
+            // right edge sits inside a column: align to the tile's left face,
+            // then step back one pixel-safe epsilon
+            let col = (r.x + r.w).floor();
+            p.pos.x = col - r.w * 0.5 - 0.002;
+        } else {
+            let col = r.x.floor();
+            p.pos.x = col + 1.0 + r.w * 0.5 + 0.002;
+        }
+        p.vel.x = 0.;
+    }
+
+    /// Vertical sweep: returns true when the hero landed on a tile.
+    fn move_y(&mut self, p: &mut Player, h: f32) -> bool {
+        let dy = p.vel.y * h;
+        if dy == 0. {
+            return false;
+        }
+        p.pos.y += dy;
+        let r = p.rect();
+        if !collides(&self.level, r) {
+            return false;
+        }
+        if dy > 0. {
+            let row = (r.y + r.h).floor();
+            p.pos.y = row;
+            p.vel.y = 0.;
+            true
+        } else {
+            let row = r.y.floor();
+            p.pos.y = row + 1.0 + r.h + 0.002;
+            p.vel.y = 0.;
+            false
+        }
+    }
+
+    /// Keeps the hero glued to the floor when walking off a one pixel ledge and
+    /// makes "on_ground" true right after landing, instead of flickering.
+    fn snap_to_floor(&self, p: &mut Player) -> bool {
+        if p.vel.y < 0. {
+            return false;
+        }
+        let feet = p.rect();
+        let row = (p.pos.y + 0.04).floor();
+        let probe = Rect::new(feet.x + 0.02, feet.y + feet.h + 0.01, feet.w - 0.04, 0.05);
+        // only snap when the tile below really is a floor and not a wall the
+        // hero is standing next to
+        let floor_row = (p.pos.y + 0.02).floor();
+        let head_row = (feet.y + 0.01).floor();
+        if floor_row > head_row && collides(&self.level, probe) {
+            // place the feet exactly on the surface of that row
+            p.pos.y = row;
+            p.vel.y = 0.;
+            return true;
+        }
+        false
+    }
+
+    /// Moving platforms behave like one-way floors.
+    fn ride_platforms(&self, p: &mut Player) -> bool {
+        if p.vel.y < 0. {
+            return false;
+        }
+        let feet = p.rect();
+        let mut on = false;
+        for plat in &self.platforms {
+            let prect = Rect::new(plat.pos.x, plat.pos.y, plat.size.x, plat.size.y);
+            let foot = Rect::new(feet.x + 0.05, p.pos.y - 0.02, feet.w - 0.1, 0.16);
+            let within_x = foot.overlaps(&prect);
+            let falling_onto = p.vel.y > 0. && (p.pos.y - prect.y).abs() < 0.5;
+            if within_x && falling_onto {
+                p.pos.y = prect.y;
+                p.vel.y = 0.;
+                on = true;
+            }
+        }
+        on
     }
 
     pub fn at_finish(&self, p: &Player) -> bool {

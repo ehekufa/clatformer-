@@ -55,7 +55,8 @@ impl<'a> Canvas<'a> {
         if radius <= 0.5 {
             draw_rectangle(r.x, r.y, r.w, r.h, color);
         } else {
-            ui::rounded_rect(r.x, r.y, r.w, r.h, r.h.min(r.w) * 0.5, color);
+            let k = if w > 0.0 { r.w / w } else { 1.0 };
+            ui::rounded_rect(r.x, r.y, r.w, r.h, radius * k, color);
         }
     }
 
@@ -85,7 +86,7 @@ impl<'a> Canvas<'a> {
             return;
         }
         let r = map_rect(self.view, Rect::new(x, y, w, h));
-        let rad = if radius <= 0.5 {
+        let rad = if radius <= 0.5 || w <= 0.0 {
             0.0
         } else {
             (radius * r.w / w).min(r.w * 0.5)
@@ -103,7 +104,7 @@ impl<'a> Canvas<'a> {
                 );
             }
         } else {
-            ui::rounded_rect_gradient(r.x, r.y, r.w, r.h, rad, top, bottom);
+            ui::gradient_rect(r.x, r.y, r.w, r.h, rad, top, bottom);
         }
     }
 
@@ -232,12 +233,7 @@ impl<'a> Canvas<'a> {
         let p = map(self.view, vec2(x, y));
         let k = self.view.w / 1280.0;
         let px = (size * k).max(6.0);
-        let mut unscaled = 0.0;
-        let n = s.chars().count();
-        for ch in s.chars() {
-            unscaled += ui::text_width(&ch.to_string(), font, size) + spacing;
-        }
-        let total = (unscaled - if n > 0 { spacing } else { 0.0 }) * k;
+        let total = ui::spaced_width(s, px, spacing * k, font);
         let mut cx = p.x - if centered { total * 0.5 } else { 0.0 };
         for ch in s.chars() {
             let cs = ch.to_string();
@@ -289,7 +285,7 @@ impl<'a> Canvas<'a> {
 
 pub fn draw_world(cv: &mut Canvas, world: &World, player: &Player, cam: &Camera, time: f32) {
     // --- sky ---------------------------------------------------------------
-    cv.rect_gradient(0., 0., 1280., 720., 0., Theme::BG_TOP, Theme::BG_BOTTOM);
+    cv.rect_gradient(0., 0., 1280., 720., 0., Theme::BG_TOP, Theme::BG_MID);
 
     let offset = cam.target;
     let origin = vec2(
@@ -599,11 +595,16 @@ fn draw_player(cv: &mut Canvas, world: &World, player: &Player, cam: &Camera, ti
         sq_y = 1.0 - player.landing * 0.55;
         sq_x = 1.0 + player.landing * 0.5;
     }
-    let h = ART_H * 1.06;
+    // The sprite cell is 68x70 and the hero is 2.6 units tall, so the drawn
+    // height follows ART_H * PPU; the art keeps a little padding around the
+    // body which is trimmed by ART_FEET_Y.
+    let art_px_h = ART_H * PPU * 1.06;
+    let h = art_px_h;
     let w = h * (SHEET_CELL_W / SHEET_CELL_H);
-    let x = screen.x - w * ART_FEET_X * sq_x + (1.0 - sq_x) * w * 0.5;
-    let y = screen.y - h * ART_FEET_Y;
+    // squash from the feet: the bottom edge stays put, the body gets shorter
     let draw_h = h * sq_y;
+    let top = screen.y - draw_h + (h - draw_h) * (1.0 - ART_FEET_Y);
+    let x = screen.x - w * ART_FEET_X * sq_x + (1.0 - sq_x) * w * 0.5;
 
     let visible = player.invuln <= 0. || ((time * 18.0) as i32) % 2 == 0;
     if visible {
@@ -615,7 +616,7 @@ fn draw_player(cv: &mut Canvas, world: &World, player: &Player, cam: &Camera, ti
             SHEET_CELL_W,
             SHEET_CELL_H,
             x,
-            screen.y - draw_h,
+            top,
             w * sq_x,
             draw_h,
             player.facing < 0.,

@@ -109,6 +109,7 @@ struct App {
     pointer: Vec2,
     pressed: bool,
     hovered: Option<usize>,
+    hovered_sound: bool,
     used_touch: bool,
 }
 
@@ -131,6 +132,7 @@ impl App {
             pointer: vec2(-1000., -1000.),
             pressed: false,
             hovered: None,
+            hovered_sound: false,
             used_touch: false,
         }
     }
@@ -208,6 +210,11 @@ impl App {
                 self.hovered = Some(i);
             }
         }
+        // the sound button is the last circle on the menu and in the HUD
+        self.hovered_sound = self
+            .icon_rects()
+            .last()
+            .is_some_and(|r| r.contains(ptr));
         if self.pressed {
             if let Some(i) = self.hovered {
                 self.on_button(i);
@@ -395,10 +402,12 @@ impl App {
     // -- drawing ------------------------------------------------------------
     fn paint(&self, cv: &mut Canvas) {
         match self.screen {
-            Screen::Menu => screens::draw_menu(cv, self.clock, self.sound, self.hovered),
+            Screen::Menu => {
+                screens::draw_menu(cv, self.clock, self.sound, self.hovered, self.hovered_sound)
+            }
             Screen::Playing | Screen::Paused | Screen::Won => {
                 render::draw_world(cv, &self.world, &self.player, &self.camera, self.clock);
-                screens::draw_hud(cv, &self.world, &self.player, self.sound);
+                screens::draw_hud(cv, &self.world, &self.player, self.sound, self.hovered_sound);
             }
         }
         match self.screen {
@@ -432,7 +441,9 @@ impl App {
             if p.x > 0. && p.y > 0. && p.x < VIEW_W && p.y < VIEW_H {
                 let sx = view.x + p.x / VIEW_W * view.w;
                 let sy = view.y + p.y / VIEW_H * view.h;
-                draw_circle(sx, sy, 7.0, Color::new(1., 1., 1., 0.35));
+                let k = view.w / VIEW_W;
+                draw_circle(sx, sy, 8.0 * k, Color::new(1., 1., 1., 0.30));
+                draw_circle(sx, sy, 3.5 * k, Color::new(1., 1., 1., 0.85));
             }
         }
     }
