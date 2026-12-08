@@ -60,7 +60,9 @@ jobs:
         run: |
           export SINGULARITY_SDK="$RUNNER_TEMP/singularity-sdk"
           export RAYLIB_DIR="$RUNNER_TEMP/raylib-install"
-          bash tools/package-clatformer.sh "$RUNNER_TEMP/clatformer-release"
+          bash -x tools/package-clatformer.sh "$RUNNER_TEMP/clatformer-release" 2>&1 \
+            | tee "$RUNNER_TEMP/build.log"
+          test "${PIPESTATUS[0]}" = 0
 
       - name: Play the level headlessly
         run: |
@@ -85,6 +87,14 @@ jobs:
           name: clatformer-linux-x86_64
           path: ${{ runner.temp }}/clatformer-release
           if-no-files-found: error
+
+      - name: Keep the build log if something broke
+        if: failure()
+        uses: actions/upload-artifact@v6
+        with:
+          name: clatformer-build-log-linux
+          path: ${{ runner.temp }}/build.log
+          if-no-files-found: warn
 
       - name: Upload the screens
         uses: actions/upload-artifact@v6
@@ -132,7 +142,17 @@ jobs:
         run: |
           export SINGULARITY_SDK="$RUNNER_TEMP/singularity-sdk"
           export RAYLIB_DIR="$RUNNER_TEMP/raylib-install"
-          bash tools/package-clatformer.sh "$RUNNER_TEMP/clatformer-release"
+          bash -x tools/package-clatformer.sh "$RUNNER_TEMP/clatformer-release" 2>&1 \
+            | tee "$RUNNER_TEMP/build.log"
+          test "${PIPESTATUS[0]}" = 0"
+
+      - name: Keep the build log if something broke
+        if: failure()
+        uses: actions/upload-artifact@v6
+        with:
+          name: clatformer-build-log-windows
+          path: ${{ runner.temp }}/build.log
+          if-no-files-found: warn
 
       - name: Play the level headlessly
         shell: bash
@@ -180,8 +200,18 @@ jobs:
           ANDROID_NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/27.2.12479018
         run: |
           export SINGULARITY_SDK="$RUNNER_TEMP/singularity-sdk"
-          bash tools/package-clatformer-android.sh "$RUNNER_TEMP/clatformer.apk"
+          bash -x tools/package-clatformer-android.sh "$RUNNER_TEMP/clatformer.apk" 2>&1 \
+            | tee "$RUNNER_TEMP/build.log"
+          test "${PIPESTATUS[0]}" = 0
           python3 tools/check_apk.py "$RUNNER_TEMP/clatformer.apk"
+
+      - name: Keep the build log if something broke
+        if: failure()
+        uses: actions/upload-artifact@v6
+        with:
+          name: clatformer-build-log-android
+          path: ${{ runner.temp }}/build.log
+          if-no-files-found: warn
 
       - name: Upload the APK
         uses: actions/upload-artifact@v6

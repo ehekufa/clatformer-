@@ -16,7 +16,11 @@ raylib=${RAYLIB_DIR:-}
 exe=clatformer
 platform_link=()
 case $(uname -s) in
-    Linux) platform_link=(--link-arg -Wl,-rpath,'$ORIGIN') ;;
+    Linux)
+        # a static raylib still needs the system libraries it drives
+        platform_link=(--link-lib m --link-lib pthread --link-lib dl --link-lib rt
+                       --link-lib X11 --link-arg -Wl,-rpath,'$ORIGIN')
+        ;;
     MSYS*|MINGW*|CYGWIN*)
         exe+=.exe
         platform_link=(--link-lib opengl32 --link-lib gdi32 --link-lib winmm --link-arg -static)
