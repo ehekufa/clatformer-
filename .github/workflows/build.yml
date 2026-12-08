@@ -124,12 +124,15 @@ jobs:
         env:
           CC: gcc
         run: |
-          set -eux
-          curl -fsSL "https://codeload.github.com/ehekufa/ranlang/tar.gz/refs/tags/${RAN_TAG}" -o ran.tar.gz
-          mkdir -p "$RUNNER_TEMP/ran-src"
-          tar -xzf ran.tar.gz -C "$RUNNER_TEMP/ran-src" --strip-components=1
-          (cd "$RUNNER_TEMP/ran-src" && bash tools/bootstrap-check.sh "$RUNNER_TEMP/singularity-sdk") 2>&1 \
-            | tee "$RUNNER_TEMP/build.log"
+          set -euxo pipefail
+          {
+            echo "bash: $(command -v bash)  tar: $(command -v tar)  gcc: $(command -v gcc)"
+            curl -fsSL "https://codeload.github.com/ehekufa/ranlang/tar.gz/refs/tags/${RAN_TAG}" -o ran.tar.gz
+            mkdir -p "$RUNNER_TEMP/ran-src"
+            tar -xzf ran.tar.gz -C "$RUNNER_TEMP/ran-src" --strip-components=1
+            cd "$RUNNER_TEMP/ran-src"
+            bash tools/bootstrap-check.sh "$RUNNER_TEMP/singularity-sdk"
+          } 2>&1 | tee "$RUNNER_TEMP/build.log"
 
       - name: Build raylib
         shell: bash
