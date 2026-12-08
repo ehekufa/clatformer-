@@ -112,6 +112,13 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
+      # Under the MSYS shell RUNNER_TEMP arrives as a Windows path ("D:\a\_temp"),
+      # which tar and friends read as escapes. Give every step a POSIX one.
+      - name: Use POSIX temporary paths in bash steps
+        shell: bash
+        run: |
+          echo "TMPDIR_WIN=$(cygpath -u "$RUNNER_TEMP")" >> "$GITHUB_ENV"
+
       - name: Set up MinGW
         uses: msys2/setup-msys2@v2
         with:
@@ -128,55 +135,55 @@ jobs:
           {
             echo "bash: $(command -v bash)  tar: $(command -v tar)  gcc: $(command -v gcc)"
             curl -fsSL "https://codeload.github.com/ehekufa/ranlang/tar.gz/refs/tags/${RAN_TAG}" -o ran.tar.gz
-            mkdir -p "${{ runner.temp }}/ran-src"
-            tar -xzf ran.tar.gz -C "${{ runner.temp }}/ran-src" --strip-components=1
-            cd "${{ runner.temp }}/ran-src"
-            bash tools/bootstrap-check.sh "${{ runner.temp }}/singularity-sdk"
-          } 2>&1 | tee "${{ runner.temp }}/build.log"
+            mkdir -p "$TMPDIR_WIN/ran-src"
+            tar -xzf ran.tar.gz -C "$TMPDIR_WIN/ran-src" --strip-components=1
+            cd "$TMPDIR_WIN/ran-src"
+            bash tools/bootstrap-check.sh "$TMPDIR_WIN/singularity-sdk"
+          } 2>&1 | tee "$TMPDIR_WIN/build.log"
 
       - name: Build raylib
         shell: bash
         run: |
           curl -fsSL "https://codeload.github.com/raysan5/raylib/tar.gz/refs/tags/${RAYLIB_TAG}" -o raylib.tar.gz
-          mkdir -p "${{ runner.temp }}/raylib-src"
-          tar -xzf raylib.tar.gz -C "${{ runner.temp }}/raylib-src" --strip-components=1
-          cmake -S "${{ runner.temp }}/raylib-src" -B "${{ runner.temp }}/raylib-build" -G 'MinGW Makefiles' \
+          mkdir -p "$TMPDIR_WIN/raylib-src"
+          tar -xzf raylib.tar.gz -C "$TMPDIR_WIN/raylib-src" --strip-components=1
+          cmake -S "$TMPDIR_WIN/raylib-src" -B "$TMPDIR_WIN/raylib-build" -G 'MinGW Makefiles' \
             -DCMAKE_C_COMPILER=gcc -DCMAKE_MAKE_PROGRAM=mingw32-make \
             -DCMAKE_BUILD_TYPE=Release -DBUILD_EXAMPLES=OFF -DBUILD_SHARED_LIBS=OFF \
-            -DCMAKE_INSTALL_PREFIX="${{ runner.temp }}/raylib-install"
-          cmake --build "${{ runner.temp }}/raylib-build" --parallel
-          cmake --install "${{ runner.temp }}/raylib-build"
+            -DCMAKE_INSTALL_PREFIX="$TMPDIR_WIN/raylib-install"
+          cmake --build "$TMPDIR_WIN/raylib-build" --parallel
+          cmake --install "$TMPDIR_WIN/raylib-build"
 
       - name: Check and build
         shell: bash
         env:
           CC: gcc
         run: |
-          export SINGULARITY_SDK="${{ runner.temp }}/singularity-sdk"
-          export RAYLIB_DIR="${{ runner.temp }}/raylib-install"
-          bash -x tools/package-clatformer.sh "${{ runner.temp }}/clatformer-release" 2>&1 \
-            | tee "${{ runner.temp }}/build.log"
+          export SINGULARITY_SDK="$TMPDIR_WIN/singularity-sdk"
+          export RAYLIB_DIR="$TMPDIR_WIN/raylib-install"
+          bash -x tools/package-clatformer.sh "$TMPDIR_WIN/clatformer-release" 2>&1 \
+            | tee "$TMPDIR_WIN/build.log"
           test "${PIPESTATUS[0]}" = 0"
 
       - name: Report the build log if something broke
         if: failure()
         shell: bash
         run: |
-          tail -400 "${{ runner.temp }}/build.log" || true
-          bash tools/ci-report-log.sh "${{ runner.temp }}/build.log"
+          tail -400 "$TMPDIR_WIN/build.log" || true
+          bash tools/ci-report-log.sh "$TMPDIR_WIN/build.log"
 
       - name: Play the level headlessly
         shell: bash
         run: |
-          cd "${{ runner.temp }}/clatformer-release/game"
-          CLATFORMER_TEST=headless ./clatformer.exe 2>&1 | tee "${{ runner.temp }}/build.log"
-          grep -q 'CLATFORMER: done' "${{ runner.temp }}/build.log"
+          cd "$TMPDIR_WIN/clatformer-release/game"
+          CLATFORMER_TEST=headless ./clatformer.exe 2>&1 | tee "$TMPDIR_WIN/build.log"
+          grep -q 'CLATFORMER: done' "$TMPDIR_WIN/build.log"
 
       - name: Upload the game
         uses: actions/upload-artifact@v6
         with:
           name: clatformer-windows-x86_64
-          path: ${{ runner.temp }}/clatformer-release
+          path: $TMPDIR_WIN/clatformer-release
           if-no-files-found: error
 
   android:
@@ -214,29 +221,29 @@ jobs:
         shell: bash
         run: |
           curl -fsSL "https://codeload.github.com/ehekufa/ranlang/tar.gz/refs/tags/${RAN_TAG}" -o ran.tar.gz
-          mkdir -p "${{ runner.temp }}/ran-src"
-          tar -xzf ran.tar.gz -C "${{ runner.temp }}/ran-src" --strip-components=1
-          (cd "${{ runner.temp }}/ran-src" && bash tools/bootstrap-check.sh "${{ runner.temp }}/singularity-sdk")
+          mkdir -p "$TMPDIR_WIN/ran-src"
+          tar -xzf ran.tar.gz -C "$TMPDIR_WIN/ran-src" --strip-components=1
+          (cd "$TMPDIR_WIN/ran-src" && bash tools/bootstrap-check.sh "$TMPDIR_WIN/singularity-sdk")
 
       - name: Build the debug APK
         run: |
-          export SINGULARITY_SDK="${{ runner.temp }}/singularity-sdk"
+          export SINGULARITY_SDK="$TMPDIR_WIN/singularity-sdk"
           export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.2.12479018"
-          bash -x tools/package-clatformer-android.sh "${{ runner.temp }}/clatformer.apk" 2>&1 \
-            | tee "${{ runner.temp }}/build.log"
+          bash -x tools/package-clatformer-android.sh "$TMPDIR_WIN/clatformer.apk" 2>&1 \
+            | tee "$TMPDIR_WIN/build.log"
           test "${PIPESTATUS[0]}" = 0
-          python3 tools/check_apk.py "${{ runner.temp }}/clatformer.apk" 2>&1 | tee -a "${{ runner.temp }}/build.log"
+          python3 tools/check_apk.py "$TMPDIR_WIN/clatformer.apk" 2>&1 | tee -a "$TMPDIR_WIN/build.log"
 
       - name: Report the build log if something broke
         if: failure()
         shell: bash
         run: |
-          tail -400 "${{ runner.temp }}/build.log" || true
-          bash tools/ci-report-log.sh "${{ runner.temp }}/build.log"
+          tail -400 "$TMPDIR_WIN/build.log" || true
+          bash tools/ci-report-log.sh "$TMPDIR_WIN/build.log"
 
       - name: Upload the APK
         uses: actions/upload-artifact@v6
         with:
           name: clatformer-android-debug
-          path: ${{ runner.temp }}/clatformer.apk
+          path: $TMPDIR_WIN/clatformer.apk
           if-no-files-found: error
