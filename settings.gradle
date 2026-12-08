@@ -1,0 +1,4 @@
+if (providers.gradleProperty('clatformerLibs').isPresent()) {
+    include(':clatformer-android')
+    project(':clatformer-android').projectDir = file('android')
+}
