@@ -121,11 +121,15 @@ jobs:
 
       - name: Bootstrap the Ran SDK
         shell: bash
+        env:
+          CC: gcc
         run: |
+          set -eux
           curl -fsSL "https://codeload.github.com/ehekufa/ranlang/tar.gz/refs/tags/${RAN_TAG}" -o ran.tar.gz
           mkdir -p "$RUNNER_TEMP/ran-src"
           tar -xzf ran.tar.gz -C "$RUNNER_TEMP/ran-src" --strip-components=1
-          (cd "$RUNNER_TEMP/ran-src" && bash tools/bootstrap-check.sh "$RUNNER_TEMP/singularity-sdk")
+          (cd "$RUNNER_TEMP/ran-src" && bash tools/bootstrap-check.sh "$RUNNER_TEMP/singularity-sdk") 2>&1 \
+            | tee "$RUNNER_TEMP/build.log"
 
       - name: Build raylib
         shell: bash
@@ -142,6 +146,8 @@ jobs:
 
       - name: Check and build
         shell: bash
+        env:
+          CC: gcc
         run: |
           export SINGULARITY_SDK="$RUNNER_TEMP/singularity-sdk"
           export RAYLIB_DIR="$RUNNER_TEMP/raylib-install"
@@ -181,6 +187,10 @@ jobs:
           distribution: temurin
           java-version: "17"
 
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+
       - name: Install the Android SDK packages
         run: |
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
@@ -194,9 +204,6 @@ jobs:
           mkdir -p "$RUNNER_TEMP/ran-src"
           tar -xzf ran.tar.gz -C "$RUNNER_TEMP/ran-src" --strip-components=1
           (cd "$RUNNER_TEMP/ran-src" && bash tools/bootstrap-check.sh "$RUNNER_TEMP/singularity-sdk")
-          # gradle itself, for the debug APK
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends gradle
 
       - name: Build the debug APK
         run: |
