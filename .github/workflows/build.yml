@@ -163,7 +163,7 @@ jobs:
           export RAYLIB_DIR="$TMPDIR_WIN/raylib-install"
           bash -x tools/package-clatformer.sh "$TMPDIR_WIN/clatformer-release" 2>&1 \
             | tee "$TMPDIR_WIN/build.log"
-          test "${PIPESTATUS[0]}" = 0"
+          test "${PIPESTATUS[0]}" = 0
 
       - name: Report the build log if something broke
         if: failure()
@@ -183,7 +183,7 @@ jobs:
         uses: actions/upload-artifact@v6
         with:
           name: clatformer-windows-x86_64
-          path: $TMPDIR_WIN/clatformer-release
+          path: ${{ runner.temp }}/clatformer-release
           if-no-files-found: error
 
   android:
@@ -246,5 +246,5 @@ jobs:
         uses: actions/upload-artifact@v6
         with:
           name: clatformer-android-debug
-          path: $TMPDIR_WIN/clatformer.apk
+          path: ${{ runner.temp }}/clatformer.apk
           if-no-files-found: error
