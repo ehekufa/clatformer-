@@ -546,18 +546,18 @@ fn draw(g: [i64]) {
 
     let f = unsafe { cl_flag(FLAG * TILE + 50, GROUND * TILE) };
 
-    // 0/1: crouch-or-still (the sheet's first pose), 2..5: the running cycle.
-    // Two different run frames alternate, so the walk really animates.
-    let mut look = 0;
-    if (facing > 0) { look = look + 1; }
+    // the sheet is [stand, run_a, run_b, run_c, jump, fall]; present.c reads
+    // look/2 as the frame and look%2 as the direction
+    let mut frm = 0;
     if (grounded && vx != 0) {
-        look = 2 + (frame / 5) - (frame / 5) / 2 * 2;
-        if (facing > 0) { look = look + 1; }
+        // three running frames, alternating so the legs really move
+        frm = 1 + ((frame / 5) - (frame / 5) / 3 * 3);
     } else if (!grounded) {
-        look = 4;
-        if (vy < 0) { look = 6; }
-        if (facing > 0) { look = look + 1; }
+        frm = 5;
+        if (vy < 0) { frm = 4; }
     }
+    let mut look = frm * 2;
+    if (facing > 0) { look = look + 1; }
     let mut og = 0;
     if (grounded) { og = 1; }
     let p = unsafe { cl_pose(px, py, vx, vy, look, og) };
