@@ -138,7 +138,7 @@ jobs:
             mkdir -p "$TMPDIR_WIN/ran-src"
             tar -xzf ran.tar.gz -C "$TMPDIR_WIN/ran-src" --strip-components=1
             cd "$TMPDIR_WIN/ran-src"
-            bash tools/bootstrap-check.sh "$TMPDIR_WIN/singularity-sdk"
+            bash tools/bootstrap-sdk.sh "$TMPDIR_WIN/singularity-sdk"
           } 2>&1 | tee "$TMPDIR_WIN/build.log"
 
       - name: Build raylib
@@ -197,10 +197,6 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: "8.9"
-
       - name: Install the Android SDK packages
         run: |
           set -eux
@@ -216,30 +212,39 @@ jobs:
           yes | "$sdkmanager" --licenses > /dev/null || true
           "$sdkmanager" "platform-tools" "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018"
           ls "$ANDROID_HOME/ndk"
+          # the packaging script wants the 35.0.0 build tools by absolute path
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" --version
 
       - name: Bootstrap the Ran SDK
-        shell: bash
         run: |
           curl -fsSL "https://codeload.github.com/ehekufa/ranlang/tar.gz/refs/tags/${RAN_TAG}" -o ran.tar.gz
-          mkdir -p "$TMPDIR_WIN/ran-src"
-          tar -xzf ran.tar.gz -C "$TMPDIR_WIN/ran-src" --strip-components=1
-          (cd "$TMPDIR_WIN/ran-src" && bash tools/bootstrap-check.sh "$TMPDIR_WIN/singularity-sdk")
+          mkdir -p "$RUNNER_TEMP/ran-src"
+          tar -xzf ran.tar.gz -C "$RUNNER_TEMP/ran-src" --strip-components=1
+          (cd "$RUNNER_TEMP/ran-src" && bash tools/bootstrap-sdk.sh "$RUNNER_TEMP/singularity-sdk")
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
 
       - name: Build the debug APK
         run: |
-          export SINGULARITY_SDK="$TMPDIR_WIN/singularity-sdk"
+          export SINGULARITY_SDK="$RUNNER_TEMP/singularity-sdk"
           export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.2.12479018"
-          bash -x tools/package-clatformer-android.sh "$TMPDIR_WIN/clatformer.apk" 2>&1 \
-            | tee "$TMPDIR_WIN/build.log"
+          bash -x tools/package-clatformer-android.sh "$RUNNER_TEMP/clatformer.apk" 2>&1 \
+            | tee "$RUNNER_TEMP/build.log"
           test "${PIPESTATUS[0]}" = 0
-          python3 tools/check_apk.py "$TMPDIR_WIN/clatformer.apk" 2>&1 | tee -a "$TMPDIR_WIN/build.log"
+          python3 tools/check_apk.py "$RUNNER_TEMP/clatformer.apk" 2>&1 | tee -a "$RUNNER_TEMP/build.log"
 
       - name: Report the build log if something broke
         if: failure()
         shell: bash
         run: |
-          tail -400 "$TMPDIR_WIN/build.log" || true
-          bash tools/ci-report-log.sh "$TMPDIR_WIN/build.log"
+          tail -400 "$RUNNER_TEMP/build.log" || true
+          bash tools/ci-report-log.sh "$RUNNER_TEMP/build.log"
 
       - name: Upload the APK
         uses: actions/upload-artifact@v6
