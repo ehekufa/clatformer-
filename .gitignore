@@ -3,3 +3,13 @@
 /scene-*.json
 *.webp
 .DS_Store
+
+# scene dumps from CLATFORMER_CAPTURE (raw JSON primitives, rendered by tools)
+/menu
+/pause
+/play
+/jump
+/boost
+/later
+/result
+/walk
