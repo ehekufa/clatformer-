@@ -179,20 +179,22 @@ static void d_ellipse(float cx, float cy, float rx, float ry, Color c) {
         node_begin(); fprintf(scene, "\"t\":\"ell\",\"x\":%.2f,\"y\":%.2f,\"w\":%.2f,\"h\":%.2f,\"c\":%s", cx - rx, cy - ry, rx * 2, ry * 2, col); node_end();
         return;
     }
-    DrawEllipseV((Vector2){cx, cy}, rx, ry, c);
+    DrawEllipse((int)cx, (int)cy, rx, ry, c);
 }
 
-static void d_circle(float cx, float cy, float r, Color c) {
-    if (capture && !scene) return; d_ellipse(cx, cy, r, r, c); }
-static void d_circle_at(Vector2 p, float r, Color c) {
-    if (capture && !scene) return; d_ellipse(p.x, p.y, r, r, c); }
+static void d_circle(float cx, float cy, float r, Color c) { d_ellipse(cx, cy, r, r, c); }
+static void d_circle_at(Vector2 p, float r, Color c) { d_ellipse(p.x, p.y, r, r, c); }
 static void d_glow(float cx, float cy, float r, Color c) {
     if (capture && !scene) return;
     if (scene) {
         for (int i = 4; i >= 1; --i) d_circle(cx, cy, r * (float)i / 4.0f, Fade(c, c.a / 255.0f * 0.16f));
         return;
     }
+#if defined(RAYLIB_VERSION_MAJOR) && RAYLIB_VERSION_MAJOR < 6
+    DrawCircleGradient((int)cx, (int)cy, r, Fade(c, 0.45f), BLANK);
+#else
     DrawCircleGradient((Vector2){cx, cy}, r, Fade(c, 0.45f), BLANK);
+#endif
 }
 
 static void d_ring_circle(float cx, float cy, float r, Color c) {
@@ -202,7 +204,7 @@ static void d_ring_circle(float cx, float cy, float r, Color c) {
         node_begin(); fprintf(scene, "\"t\":\"ring\",\"x\":%.2f,\"y\":%.2f,\"w\":%.2f,\"h\":%.2f,\"c\":%s,\"r\":%.2f,\"th\":3.00", cx - r, cy - r, r * 2, r * 2, col, r); node_end();
         return;
     }
-    DrawCircleLinesV((Vector2){cx, cy}, r, c);
+    DrawCircleLines((int)cx, (int)cy, r, c);
 }
 
 static void d_tri(float x1, float y1, float x2, float y2, float x3, float y3, Color c) {
@@ -856,13 +858,16 @@ int64_t cl_flag(int64_t x, int64_t ground, int64_t raised) {
 }
 
 int64_t cl_pose(int64_t x, int64_t y, int64_t vx, int64_t vy, int64_t look, int64_t grounded) {
+    hero_vx = (float)vx;
+    hero_vy = (float)vy;
     hero_x = (float)x;
     hero_y = (float)y;
     hero_look = (int)look;
     hero_grounded = (int)grounded;
     if (capture || !headless) draw_hero();
-    if (capture && getenv("CLATFORMER_TRACE") && frame % 10 == 0)
-        fprintf(stderr, "t=%d x=%lld y=%lld g=%lld cam=%.0f\n", frame, (long long)x, (long long)y, (long long)grounded, cam);
+    if (getenv("CLATFORMER_TRACE") && frame % 10 == 0)
+        fprintf(stderr, "t=%d x=%lld y=%lld vx=%lld vy=%lld g=%lld cam=%.0f\n", frame, (long long)x,
+                (long long)y, (long long)vx, (long long)vy, (long long)grounded, cam);
     return 0;
 }
 
