@@ -67,14 +67,14 @@ jobs:
       - name: Play the level headlessly
         run: |
           cd "$RUNNER_TEMP/clatformer-release/game"
-          CLATFORMER_TEST=headless ./clatformer | tee headless.log
-          grep -q 'CLATFORMER: done' headless.log
+          CLATFORMER_TEST=headless ./clatformer 2>&1 | tee "$RUNNER_TEMP/build.log"
+          grep -q 'CLATFORMER: done' "$RUNNER_TEMP/build.log"
 
       - name: Render the screens without a GPU
         run: |
           cd "$RUNNER_TEMP/clatformer-release/game"
           rm -f menu pause play jump boost later result
-          CLATFORMER_TEST=headless CLATFORMER_CAPTURE=1 ./clatformer
+          CLATFORMER_TEST=headless CLATFORMER_CAPTURE=1 ./clatformer 2>&1 | tee "$RUNNER_TEMP/build.log"
           mkdir -p "$RUNNER_TEMP/shots"
           for shot in menu pause play jump boost later result; do
             python3 "$GITHUB_WORKSPACE/tools/render_scene.py" "$shot" "$RUNNER_TEMP/shots/$shot.png"
@@ -88,13 +88,13 @@ jobs:
           path: ${{ runner.temp }}/clatformer-release
           if-no-files-found: error
 
-      - name: Keep the build log if something broke
+      - name: Report the build log if something broke
         if: failure()
-        uses: actions/upload-artifact@v6
-        with:
-          name: clatformer-build-log-linux
-          path: ${{ runner.temp }}/build.log
-          if-no-files-found: warn
+        shell: bash
+        run: |
+          bash tools/ci-report-log.sh "$RUNNER_TEMP/build.log"
+          echo "--- last 200 lines ---"
+          tail -200 "$RUNNER_TEMP/build.log" || true
 
       - name: Upload the screens
         uses: actions/upload-artifact@v6
@@ -146,20 +146,20 @@ jobs:
             | tee "$RUNNER_TEMP/build.log"
           test "${PIPESTATUS[0]}" = 0"
 
-      - name: Keep the build log if something broke
+      - name: Report the build log if something broke
         if: failure()
-        uses: actions/upload-artifact@v6
-        with:
-          name: clatformer-build-log-windows
-          path: ${{ runner.temp }}/build.log
-          if-no-files-found: warn
+        shell: bash
+        run: |
+          bash tools/ci-report-log.sh "$RUNNER_TEMP/build.log"
+          echo "--- last 200 lines ---"
+          tail -200 "$RUNNER_TEMP/build.log" || true
 
       - name: Play the level headlessly
         shell: bash
         run: |
           cd "$RUNNER_TEMP/clatformer-release/game"
-          CLATFORMER_TEST=headless ./clatformer.exe | tee headless.log
-          grep -q 'CLATFORMER: done' headless.log
+          CLATFORMER_TEST=headless ./clatformer.exe 2>&1 | tee "$RUNNER_TEMP/build.log"
+          grep -q 'CLATFORMER: done' "$RUNNER_TEMP/build.log"
 
       - name: Upload the game
         uses: actions/upload-artifact@v6
@@ -203,15 +203,15 @@ jobs:
           bash -x tools/package-clatformer-android.sh "$RUNNER_TEMP/clatformer.apk" 2>&1 \
             | tee "$RUNNER_TEMP/build.log"
           test "${PIPESTATUS[0]}" = 0
-          python3 tools/check_apk.py "$RUNNER_TEMP/clatformer.apk"
+          python3 tools/check_apk.py "$RUNNER_TEMP/clatformer.apk" 2>&1 | tee -a "$RUNNER_TEMP/build.log"
 
-      - name: Keep the build log if something broke
+      - name: Report the build log if something broke
         if: failure()
-        uses: actions/upload-artifact@v6
-        with:
-          name: clatformer-build-log-android
-          path: ${{ runner.temp }}/build.log
-          if-no-files-found: warn
+        shell: bash
+        run: |
+          bash tools/ci-report-log.sh "$RUNNER_TEMP/build.log"
+          echo "--- last 200 lines ---"
+          tail -200 "$RUNNER_TEMP/build.log" || true
 
       - name: Upload the APK
         uses: actions/upload-artifact@v6
