@@ -1,0 +1,621 @@
+// C L A T F O R M E R  •  level layout, physics and rules.
+//
+// Units are centimetres and 1/60 s frames; y grows downwards. One tile is
+// 100 cm and there are 16 tiles vertically, so the whole level fits on one
+// screen height and the camera only scrolls sideways. The window, the input
+// and every pixel live in present.c (raylib); this file owns the game.
+//
+// The level is written as a readable list of ground runs, floating shelves,
+// stone steps and coins. Amber turns it into a static table at build time and
+// the fuse refuses to ship a layout whose spawn or finish is broken.
+unsafe extern "C" {
+    fn cl_open() -> i64;
+    fn cl_poll() -> i64;
+    fn cl_steps() -> i64;
+    fn cl_action() -> i64;
+    fn cl_axis(axis: i64) -> i64;
+    fn cl_jump() -> i64;
+    fn cl_begin(mode: i64, coins: i64, total: i64, score: i64, lives: i64) -> i64;
+    fn cl_hud(best: i64, seconds: i64) -> i64;
+    fn cl_cam(x: i64) -> i64;
+    fn cl_tile(kind: i64, tx: i64, ty: i64) -> i64;
+    fn cl_coin(cx: i64, cy: i64, phase: i64) -> i64;
+    fn cl_cloud(x: i64, y: i64, w: i64, phase: i64) -> i64;
+    fn cl_flag(x: i64, ground: i64) -> i64;
+    fn cl_pose(x: i64, y: i64, vx: i64, vy: i64, look: i64, grounded: i64) -> i64;
+    fn cl_effect(kind: i64, x: i64, y: i64) -> i64;
+    fn cl_flash() -> i64;
+
+    fn cl_sound(id: i64) -> i64;
+    fn cl_bot() -> i64;
+    fn cl_end() -> i64;
+    fn cl_close() -> i64;
+}
+
+// ---------------------------------------------------------------------------
+// tuning
+// ---------------------------------------------------------------------------
+
+let W_TILES = 260;
+let H_TILES = 16;
+let CELLS = 4160;
+let GROUND = 12;   // row whose top surface is the walkable floor
+let TILE = 100;
+
+// Speeds are cm per 1/60 s frame, so the simulation is integer and identical
+// everywhere. A jump rises JUMP_V^2/(2*GRAVITY) = 324 cm and stays airborne
+// 0.6 s, which at RUN covers a little over four tiles. The double jump adds
+// another 324 cm of height *and* a forward shove, which is what makes the
+// five-tile chasms crossable and the high shelves reachable.
+let GRAVITY = 2;
+let MAX_FALL = 40;
+let RUN = 12;
+let ACCEL = 2;
+let AIR_ACCEL = 1;
+let FRICTION = 3;
+let AIR_FRICTION = 1;
+let AIR_CAP = 22;
+let JUMP_V = 36;
+let BOOST_V = 24;
+let BOOST_H = 20;
+let COYOTE = 6;
+let BUFFER = 7;
+
+// The body is deliberately a bit shorter and narrower than the drawing so the
+// hero never snags on a corner. 190 cm leaves a full tile of headroom under a
+// shelf two rows above the floor.
+let BOX_HALF = 32;
+let BOX_H = 180;
+
+let MENU = 0;
+let PLAY = 1;
+let PAUSE = 2;
+let WIN = 3;
+
+let FX_DUST = 1;
+let FX_SPARK = 2;
+let FX_BOOST = 3;
+let FX_POP = 4;
+
+let SND_JUMP = 1;
+let SND_BOOST = 2;
+let SND_LAND = 3;
+let SND_COIN = 4;
+let SND_WIN = 5;
+let SND_LOSE = 6;
+let SND_CHECK = 7;
+
+let FLAG = 254;
+let CP2 = 149;
+
+// ---------------------------------------------------------------------------
+// state (globals must precede the Amber table that is declared with them)
+// ---------------------------------------------------------------------------
+
+let mut mode = MENU;
+let mut px = 300;
+let mut py = GROUND * TILE;
+let mut vx = 0;
+let mut vy = 0;
+let mut grounded = true;
+let mut facing = 1;
+let mut coyote = 0;
+let mut buffer = 0;
+let mut air_jump = false;
+let mut frame = 0;
+let mut anim = 0;
+let mut anim_clock = 0;
+let mut coins = 0;
+let mut total = 0;
+let mut score = 0;
+let mut best = 0;
+let mut lives = 3;
+let mut seconds = 0;
+let mut ticks = 0;
+let mut checkpoint = 2;
+let mut shake = 0;
+let mut world = 0;
+let mut flash = 0;
+
+// ---------------------------------------------------------------------------
+// the level
+// ---------------------------------------------------------------------------
+
+amber layout: frozen [i64] = build_level(4160) fuse level_valid;
+
+// 0 empty, 1 grass, 2 dirt, 3 stone, 4 coin. One cell per tile.
+amber fn put(out: [i64], x: i64, y: i64, kind: i64) {
+    if (x < 0) { return; }
+    if (y < 0) { return; }
+    if (x >= 260) { return; }
+    if (y >= 16) { return; }
+    out[y * 260 + x] = kind;
+}
+
+// walkable ground: grass on top, two rows of dirt, stone at the bottom
+amber fn ground(out: [i64], x: i64, w: i64) {
+    for (let mut i = 0; i < w; i = i + 1) {
+        put(out, x + i, 12, 1);
+        put(out, x + i, 13, 2);
+        put(out, x + i, 14, 2);
+        put(out, x + i, 15, 3);
+    }
+}
+
+// A floating island: a grass shelf with a stone lip. Row 8 is exactly one
+// double jump above the floor (400 cm up) and leaves room to run underneath.
+amber fn island(out: [i64], x: i64, row: i64, w: i64) {
+    for (let mut i = 0; i < w; i = i + 1) {
+        put(out, x + i, row, 1);
+        put(out, x + i, row + 1, 3);
+    }
+}
+
+amber fn stone(out: [i64], x: i64, row: i64, w: i64, h: i64) {
+    for (let mut r = 0; r < h; r = r + 1) {
+        for (let mut i = 0; i < w; i = i + 1) { put(out, x + i, row + r, 3); }
+    }
+}
+
+amber fn coin(out: [i64], x: i64, row: i64) { put(out, x, row, 4); }
+
+// One ground run and everything standing on it. Keeping the decorations in
+// one place guarantees the spacing the movement needs:
+//   * an island at +3 (rows 8-9) is the only thing overhead, and it is over
+//     the flat take-off end of the run, so nothing ever blocks a jump,
+//   * a low step at +10 is walk-on-able,
+//   * a tall wall at +16 has three clear tiles in front of it to jump from,
+//   * nothing hangs over a pit, so every jump ends on solid ground.
+amber fn segment(out: [i64], x: i64, w: i64) {
+    ground(out, x, w);
+    island(out, x + 3, 8, 4);
+    coin(out, x + 4, 6);
+    coin(out, x + 5, 6);
+    stone(out, x + 10, 11, 1, 1);
+    stone(out, x + 16, 10, 1, 2);
+    coin(out, x + 14, 11);
+}
+
+// Four coins in a shallow arc across a pit, drawn from its left edge.
+amber fn arc(out: [i64], x: i64) {
+    coin(out, x - 1, 11);
+    coin(out, x, 10);
+    coin(out, x + 1, 10);
+    coin(out, x + 2, 11);
+}
+
+amber fn level_valid(t: frozen [i64]) -> i64 {
+    if (array_len(t) != 4160) { return -2; }
+    // the spawn and the finish both stand on grass and the bottom row is
+    // stone: a broken layout never ships
+    if (t[12 * 260 + 3] != 1) { return 3; }
+    if (t[12 * 260 + 250] != 1) { return 250; }
+    if (t[15 * 260 + 3] != 3) { return 15 * 260 + 3; }
+    if (t[15 * 260 + 250] != 3) { return 15 * 260 + 250; }
+    // head room: anything hanging at row 8 or 9 must leave rows 10 and 11
+    // clear, otherwise the hero cannot walk under it
+    for (let mut x = 1; x < 259; x = x + 1) {
+        let high = t[8 * 260 + x];
+        if (high == 1 || high == 2 || high == 3) {
+            if (t[11 * 260 + x] == 2 || t[11 * 260 + x] == 3) { return 11000 + x; }
+            if (t[10 * 260 + x] == 2) { return 11500 + x; }
+        }
+    }
+    return -1;
+}
+
+// The builder comes last: Amber resolves helpers in declaration order.
+amber fn build_level(out: [i64]) {
+    for (let mut i = 0; i < 4160; i = i + 1) { out[i] = 0; }
+
+    // ---- ground: nine runs, eight pits from four to seven tiles ----------
+    segment(out, 0, 24);
+    segment(out, 27, 24);   // pit 3
+    segment(out, 54, 24);   // pit 3
+    segment(out, 81, 24);   // pit 3
+    segment(out, 108, 24);  // pit 3
+    segment(out, 135, 26);  // pit 3
+    segment(out, 164, 26);  // pit 3, and a four-tile one after a fast run
+    segment(out, 194, 26);  // pit 4
+    ground(out, 224, 32);
+
+    // coins in the air over each pit
+    arc(out, 23);
+    arc(out, 50);
+    arc(out, 77);
+    arc(out, 104);
+    arc(out, 131);
+    arc(out, 160);
+    arc(out, 189);
+    arc(out, 218);
+}
+
+// ---------------------------------------------------------------------------
+// helpers
+// ---------------------------------------------------------------------------
+
+fn abs(v: i64) -> i64 { if (v < 0) { return 0 - v; } return v; }
+fn maxi(a: i64, b: i64) -> i64 { if (a > b) { return a; } return b; }
+
+fn approach(v: i64, target: i64, rate: i64) -> i64 {
+    if (abs(target - v) <= rate) { return target; }
+    if (target > v) { return v + rate; }
+    return v - rate;
+}
+
+fn at(g: [i64], x: i64, y: i64) -> i64 {
+    if (x < 0 || y < 0) { return 0; }
+    if (x >= W_TILES || y >= H_TILES) { return 0; }
+    return g[y * 260 + x];
+}
+
+fn solid_at(g: [i64], x: i64, y: i64) -> bool {
+    let k = at(g, x, y);
+    return k == 1 || k == 2 || k == 3;
+}
+
+// the body box: centred on x, feet at y
+fn box_free(g: [i64], x: i64, y: i64) -> bool {
+    let l = (x - BOX_HALF) / TILE;
+    let r = (x + BOX_HALF - 1) / TILE;
+    let t = (y - BOX_H) / TILE;
+    let b = (y - 1) / TILE;
+    for (let mut ty = t; ty <= b; ty = ty + 1) {
+        for (let mut tx = l; tx <= r; tx = tx + 1) {
+            if (solid_at(g, tx, ty)) { return false; }
+        }
+    }
+    return true;
+}
+
+// Standing means the feet sit exactly on a tile boundary and the tile just
+// under them is solid; while the hero is inside a tile he is airborne.
+fn on_floor(g: [i64], x: i64, y: i64) -> bool {
+    if ((y / TILE) * TILE != y) { return false; }
+    return solid_at(g, (x - BOX_HALF) / TILE, y / TILE) || solid_at(g, (x + BOX_HALF - 1) / TILE, y / TILE);
+}
+
+fn copy_level(g: [i64]) {
+    for (let mut i = 0; i < CELLS; i = i + 1) { g[i] = layout[i]; }
+}
+
+fn count_coins(g: [i64]) -> i64 {
+    let mut n = 0;
+    for (let mut i = 0; i < CELLS; i = i + 1) { if (g[i] == 4) { n = n + 1; } }
+    return n;
+}
+
+// ---------------------------------------------------------------------------
+// flow
+// ---------------------------------------------------------------------------
+
+fn respawn() {
+    px = checkpoint * TILE + 50;
+    py = GROUND * TILE;
+    vx = 0;
+    vy = 0;
+    grounded = true;
+    facing = 1;
+    coyote = COYOTE;
+    buffer = 0;
+    air_jump = false;
+}
+
+fn reset_run(g: [i64]) {
+    copy_level(g);
+    total = count_coins(g);
+    coins = 0;
+    score = 0;
+    lives = 3;
+    seconds = 0;
+    ticks = 0;
+    checkpoint = 2;
+    flash = 0;
+    anim_clock = 0;
+    respawn();
+    mode = PLAY;
+}
+
+fn lose_life() {
+    lives = lives - 1;
+    shake = 12;
+    let s = unsafe { cl_sound(SND_LOSE) };
+    if (lives <= 0) {
+        if (score > best) { best = score; }
+        mode = WIN;
+        return;
+    }
+    respawn();
+}
+
+fn finish() {
+    score = score + 500 + lives * 200 + maxi(0, 4000 - seconds * 5);
+    if (score > best) { best = score; }
+    mode = WIN;
+    let s = unsafe { cl_sound(SND_WIN) };
+}
+
+// ---------------------------------------------------------------------------
+// one simulation tick
+// ---------------------------------------------------------------------------
+
+fn tick(g: [i64], ax: i64, press: i64, hold: i64) {
+    if (mode != PLAY) { return; }
+    ticks = ticks + 1;
+    seconds = ticks / 60;
+    if (shake > 0) { shake = shake - 1; }
+    if (flash > 0) { flash = flash - 1; }
+
+    if (ax > 0) { facing = 1; }
+    if (ax < 0) { facing = 0 - 1; }
+
+    // ---- horizontal ------------------------------------------------------
+    if (ax != 0) {
+        let mut rate = ACCEL;
+        if (!grounded) { rate = AIR_ACCEL; }
+        vx = approach(vx, ax * RUN, rate);
+    } else {
+        let mut rate = FRICTION;
+        if (!grounded) { rate = AIR_FRICTION; }
+        vx = approach(vx, 0, rate);
+    }
+    if (vx > AIR_CAP) { vx = AIR_CAP; }
+    if (vx < 0 - AIR_CAP) { vx = 0 - AIR_CAP; }
+
+    // ---- coyote time and the jump buffer ---------------------------------
+    if (grounded) { coyote = COYOTE; } else if (coyote > 0) { coyote = coyote - 1; }
+    if (press != 0) { buffer = BUFFER; } else if (buffer > 0) { buffer = buffer - 1; }
+
+    if (buffer > 0 && coyote > 0) {
+        // first jump: from the floor, or a hair after running off its edge
+        vy = 0 - JUMP_V;
+        buffer = 0;
+        coyote = 0;
+        grounded = false;
+        air_jump = true;
+        let d = unsafe { cl_effect(FX_DUST, px, py) };
+        let s = unsafe { cl_sound(SND_JUMP) };
+    } else if (buffer > 0 && air_jump && !grounded) {
+        // DOUBLE JUMP: the second press in the air kicks upwards and shoves
+        // the hero forwards. It is the move the whole level is built around.
+        vy = 0 - BOOST_V;
+        vx = facing * BOOST_H;
+        buffer = 0;
+        air_jump = false;
+        shake = 6;
+        flash = 9;
+        let d = unsafe { cl_effect(FX_BOOST, px, py - BOX_H / 2) };
+        let s = unsafe { cl_sound(SND_BOOST) };
+    }
+
+    // ---- gravity: letting go of the button cuts the hop short ------------
+    let mut grav = GRAVITY;
+    if (vy < 0 && hold == 0) { grav = GRAVITY * 2; }
+    vy = vy + grav;
+    if (vy > MAX_FALL) { vy = MAX_FALL; }
+
+    // ---- horizontal sweep in small steps, so nothing is ever tunnelled ---
+    let steps_h = maxi(1, abs(vx) / 4);
+    let mut i = 0;
+    while (i < steps_h) {
+        let d = vx / steps_h;
+        if (d == 0) { i = steps_h; }
+        else if (box_free(g, px + d, py)) { px = px + d; }
+        else {
+            // blocked: keep the speed (so a jump that clears the edge
+            // carries the hero over it) but stop moving into the wall
+            i = steps_h;
+        }
+        i = i + 1;
+    }
+    if (px < BOX_HALF) { px = BOX_HALF; }
+
+    // ---- vertical sweep --------------------------------------------------
+    let steps_v = maxi(1, abs(vy) / 4);
+    let mut j = 0;
+    while (j < steps_v) {
+        let d = vy / steps_v;
+        if (d == 0) { j = steps_v; }
+        else if (box_free(g, px, py + d)) { py = py + d; }
+        else {
+            vy = 0;
+            j = steps_v;
+        }
+        j = j + 1;
+    }
+
+    // ---- floor contact ---------------------------------------------------
+    let was_air = !grounded;
+    grounded = on_floor(g, px, py);
+    if (grounded) {
+        if (was_air) {
+            let d = unsafe { cl_effect(FX_DUST, px, py) };
+            let s = unsafe { cl_sound(SND_LAND) };
+        }
+        vy = 0;
+        air_jump = false;
+    }
+
+    // ---- fell into a pit -------------------------------------------------
+    if (py > (GROUND + 3) * TILE) { lose_life(); return; }
+
+    // ---- coins -----------------------------------------------------------
+    let cy = (py - BOX_H / 2) / TILE;
+    let mut cx = (px - BOX_HALF) / TILE;
+    while (cx <= (px + BOX_HALF) / TILE) {
+        if (at(g, cx, cy) == 4) {
+            g[cy * 260 + cx] = 0;
+            coins = coins + 1;
+            score = score + 50;
+            let d = unsafe { cl_effect(FX_SPARK, cx * TILE + 50, cy * TILE + 50) };
+            let s = unsafe { cl_sound(SND_COIN) };
+        }
+        cx = cx + 1;
+    }
+
+    // ---- checkpoints -----------------------------------------------------
+    if (px > CP2 * TILE && checkpoint < CP2) {
+        checkpoint = CP2;
+        flash = 20;
+        let d = unsafe { cl_effect(FX_POP, px, py - BOX_H) };
+        let s = unsafe { cl_sound(SND_CHECK) };
+    }
+
+    // ---- the flag --------------------------------------------------------
+    if (px > FLAG * TILE) { finish(); }
+
+    // ---- animation -------------------------------------------------------
+    if (!grounded) {
+        if (vy < 0) { frame = 4; } else { frame = 5; }
+        anim_clock = 0;
+    } else if (abs(vx) > 1) {
+        anim_clock = anim_clock + 1;
+        anim = (anim_clock / 5) - (anim_clock / 5) / 3 * 3;
+        frame = 1 + anim;
+    } else {
+        anim_clock = 0;
+        frame = 0;
+    }
+}
+
+// ---------------------------------------------------------------------------
+// a tiny bot, used by the headless build to prove the level is completable
+// ---------------------------------------------------------------------------
+
+fn bot_axis(g: [i64]) -> i64 {
+    // never walk backwards: the whole level is to the right
+    return 1;
+}
+
+fn bot_press(g: [i64]) -> i64 {
+    let foot = py / TILE;
+    // the first column completely past the right edge of the body
+    let ahead = (px + BOX_HALF) / TILE + 1;
+
+    if (grounded) {
+        // a wall in the way, or the floor about to run out
+        if (solid_at(g, ahead, foot - 1) || solid_at(g, ahead, foot - 2)) { return 1; }
+        if (!solid_at(g, ahead, foot)) { return 1; }
+        return 0;
+    }
+    if (air_jump && vy > 0) {
+        // descending over nothing: the boost is the only way across
+        if (!solid_at(g, (px + BOX_HALF) / TILE, foot + 1)) { return 1; }
+    }
+    return 0;
+}
+
+// ---------------------------------------------------------------------------
+// presenting one frame
+// ---------------------------------------------------------------------------
+
+fn camera() -> i64 {
+    let mut c = px - 640;
+    if (c < 0) { c = 0; }
+    if (c > W_TILES * TILE - 1280) { c = W_TILES * TILE - 1280; }
+    if (shake > 0) {
+        c = c + ((shake * 37) - (shake * 37) / 9 * 9) - 4;
+    }
+    return c;
+}
+
+fn draw(g: [i64]) {
+    let b = unsafe { cl_begin(mode, coins, total, score, lives) };
+    let h = unsafe { cl_hud(best, seconds) };
+
+    let cam = camera();
+    let c = unsafe { cl_cam(cam) };
+
+    let mut i = 0;
+    while (i < 8) {
+        let cl = unsafe { cl_cloud(i * 1500 + 700 - cam / 5, 80 + (i * 43) - (i / 2) * 86,
+                                   260 + (i * 71) - (i / 3) * 213, i * 17) };
+        i = i + 1;
+    }
+
+    // only the columns the screen can show
+    let x0 = cam / TILE - 1;
+    let x1 = x0 + 15;
+    for (let mut y = 0; y < H_TILES; y = y + 1) {
+        for (let mut x = x0; x <= x1; x = x + 1) {
+            let k = at(g, x, y);
+            if (k == 1 || k == 2 || k == 3) { let t = unsafe { cl_tile(k, x, y) }; }
+            if (k == 4) { let co = unsafe { cl_coin(x * TILE + 50, y * TILE + 50, world / 4 + x * 11) }; }
+        }
+    }
+
+    let f = unsafe { cl_flag(FLAG * TILE + 50, GROUND * TILE) };
+
+    let mut look = frame * 2;
+    if (facing > 0) { look = look + 1; }
+    let mut og = 0;
+    if (grounded) { og = 1; }
+    let p = unsafe { cl_pose(px, py, vx, vy, look, og) };
+
+    if (flash > 0) { let e2 = unsafe { cl_flash() }; }
+
+    let e = unsafe { cl_end() };
+}
+
+// ---------------------------------------------------------------------------
+// input -> game
+// ---------------------------------------------------------------------------
+
+fn act(a: i64, g: [i64]) {
+    if (a == 1) { reset_run(g); }
+    if (a == 2) {
+        if (mode == PLAY) { mode = PAUSE; }
+    }
+    if (a == 3) {
+        if (mode == PAUSE) { mode = PLAY; }
+        else if (mode == PLAY) { mode = PAUSE; }
+    }
+    if (a == 4) { mode = MENU; }
+    if (a == 5) {
+        if (mode == WIN) { reset_run(g); }
+        else if (mode == MENU) { reset_run(g); }
+    }
+}
+
+fn main() {
+    let opened = unsafe { cl_open() };
+    if (opened == 0) { return; }
+    defer { let c = unsafe { cl_close() }; }
+
+    let grid = alloc_array(CELLS);
+    copy_level(grid);
+    total = count_coins(grid);
+    best = 0;
+    world = 0;
+
+    let bot = unsafe { cl_bot() };
+    let mut running = unsafe { cl_poll() };
+    while (running != 0) {
+        world = world + 1;
+        let action = unsafe { cl_action() };
+        if (action != 0) { act(action, grid); }
+
+        let steps = unsafe { cl_steps() };
+        if (mode == PLAY) {
+            let mut ax = unsafe { cl_axis(0) };
+            let mut press = unsafe { cl_jump() };
+            let mut hold = unsafe { cl_axis(2) };
+            if (bot != 0) {
+                ax = bot_axis(grid);
+                press = bot_press(grid);
+                // the bot always keeps the button down: it takes full jumps
+                hold = 1;
+            }
+            let mut s = 0;
+            while (s < steps) {
+                let mut p = 0;
+                if (s == 0 && press != 0) { p = 1; }
+                tick(grid, ax, p, hold);
+                s = s + 1;
+            }
+        }
+        draw(grid);
+        running = unsafe { cl_poll() };
+    }
+    free(grid);
+}

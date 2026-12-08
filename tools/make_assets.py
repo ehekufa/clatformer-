@@ -1,18 +1,24 @@
 #!/usr/bin/env python3
-"""Clatformer asset pipeline.
+"""Clatformer asset pipeline (Ran + raylib version).
 
-Takes the hand-made PNGs from the repository root and produces:
+Everything the game shows is derived from the hand-drawn PNGs in the repository
+root -- the artwork is the user's, this script only cuts it into pieces a
+raylib atlas can sample:
 
-  assets/img/player_strip.png   -- 6 animation frames in one row
-                                   (stand, run x3, jump, fall)
-  assets/img/grass.png          -- top 52 px of ground.png (tiles horizontally)
-  assets/img/dirt.png           -- rest of ground.png (tiles horizontally)
-  assets/img/stone.png          -- stone.png with the magenta glitch blocks removed
-  assets/img/icon.png           -- small window icon (RGBA, cropped + scaled)
-  assets/sfx/*.wav              -- tiny procedurally generated sound effects
+  ground.png  4x4 atlas (cells of 125x125). Row 0 already contains the grass
+              cap and the stepped dirt edge, so those cells are the level
+              surface; rows 1..3 are flat dirt and become the interior, with a
+              whisper of deterministic speckle so large areas do not read as
+              one flat slab of colour.
+  stone.png   copied straight through as a 4x4 atlas for deep rock and for
+              solid blocks.
+  player (standing).png                     -> frame 0 "stand"
+  player (animation with the first one together).png
+                                            -> the shorter pose; squashed and
+              bobbed into the run / jump / fall frames
+  icon.png    cropped to its content and squared -> window icon
 
-and, if `fonttools` is installed, cyrillic+ascii subsets of Montserrat into
-assets/fonts/ (see assets/fonts/OFL.txt for the licence).
+and synthesises the tiny sound effects plus the subset fonts.
 
 Usage:  python3 tools/make_assets.py
 """
@@ -28,9 +34,12 @@ OUT_IMG = os.path.join(ROOT, "assets", "img")
 OUT_SFX = os.path.join(ROOT, "assets", "sfx")
 OUT_FONT = os.path.join(ROOT, "assets", "fonts")
 
-# --------------------------------------------------------------------------
+STANDING = os.path.join(ROOT, "player (standing).png")
+ANIMATED = os.path.join(ROOT, "player (animation with the first one together).png")
+
+# ---------------------------------------------------------------------------
 # minimal PNG io
-# --------------------------------------------------------------------------
+# ---------------------------------------------------------------------------
 
 
 def png_load(path):
@@ -82,7 +91,6 @@ def png_load(path):
         prev = line
     if ch == 4:
         return w, h, bytes(out)
-    # expand to rgba
     rgba = bytearray(w * h * 4)
     for i in range(w * h):
         if ch == 3:
@@ -119,32 +127,98 @@ def png_save(path, w, h, rgba):
     print("  wrote", os.path.relpath(path, ROOT), f"{w}x{h}", f"{len(blob)} bytes")
 
 
-# --------------------------------------------------------------------------
+def rnd(x, y, salt=0):
+    """Deterministic value noise in [0, 1)."""
+    n = (x * 374761393 + y * 668265263 + salt * 1274126177) & 0xFFFFFFFF
+    n = (n ^ (n >> 13)) * 1274126177 & 0xFFFFFFFF
+    return ((n ^ (n >> 16)) & 0xFFFF) / 65536.0
+
+
+# ---------------------------------------------------------------------------
+# terrain atlases
+# ---------------------------------------------------------------------------
+
+CELL = 125  # source pixels per tile cell
+ATLAS = 500  # 4x4 cells
+
+
+def copy_cell(src, sw, out, dw, col, row, srow, scol):
+    for y in range(CELL):
+        s = ((srow * CELL + y) * sw + scol * CELL) * 4
+        d = ((row * CELL + y) * dw + col * CELL) * 4
+        out[d : d + CELL * 4] = src[s : s + CELL * 4]
+
+
+def build_ground():
+    """Ground atlas: row 0 is the surface (the user's grass + stepped edge),
+    rows 1..3 are interior dirt with a light deterministic speckle."""
+    sw, sh, px = png_load(os.path.join(ROOT, "ground.png"))
+    out = bytearray(ATLAS * ATLAS * 4)
+    for col in range(4):
+        copy_cell(px, sw, out, ATLAS, col, 0, 0, col)
+    for row in range(1, 4):
+        for col in range(4):
+            copy_cell(px, sw, out, ATLAS, col, row, row, col)
+    # speckle only the interior cells, keeping the artwork's own brown
+    for row in range(1, 4):
+        for y in range(CELL):
+            for x in range(CELL):
+                o = ((row * CELL + y) * ATLAS + x) * 4
+                r, g, b = out[o], out[o + 1], out[o + 2]
+                n = rnd(x, y + row * CELL, 7)
+                if n > 0.995:
+                    k = 1.28  # pebble
+                elif n > 0.955:
+                    k = 0.86
+                elif n > 0.62:
+                    k = 0.97 + 0.06 * rnd(x // 2, y // 2, 11)
+                else:
+                    continue
+                out[o] = min(255, int(r * k))
+                out[o + 1] = min(255, int(g * k))
+                out[o + 2] = min(255, int(b * k))
+    png_save(os.path.join(OUT_IMG, "ground.png"), ATLAS, ATLAS, bytes(out))
+
+    sw, sh, spx = png_load(os.path.join(ROOT, "stone.png"))
+    # stone.png is 500x500 already: use it as the 4x4 atlas, glitches cleaned
+    stone = bytearray(spx)
+    fixed = 0
+    for i in range(0, len(stone), 4):
+        r, g, b = stone[i], stone[i + 1], stone[i + 2]
+        if abs(r - b) > 60 or (r > 150 and b > 150):
+            stone[i] = stone[i + 1] = stone[i + 2] = 109
+            fixed += 1
+    print(f"  stone: cleaned {fixed} glitch pixels")
+    png_save(os.path.join(OUT_IMG, "stone.png"), sw, sh, bytes(stone))
+
+
+# ---------------------------------------------------------------------------
 # player sprite sheet
-# --------------------------------------------------------------------------
+# ---------------------------------------------------------------------------
 
-# geometry of the hand drawn standing sprite (in its 500x500 pixel space)
-SRC_FEET_Y = 367.5      # bottom edge of the red body
-SRC_FEET_X = 245.0      # horizontal centre of the character
-SRC_TOP_Y = 49.0        # top of the dark hair
-SRC_BODY_BOTTOM_Y = 198.0  # top of the red body / bottom of the head
-ART_UNITS = 2.6         # how tall the character must be, in game units (tiles)
-UNITS_PER_SRC = ART_UNITS / (SRC_FEET_Y - SRC_TOP_Y)
-PXU = 26.0              # sprite sheet pixels per game unit
-CELL_W_SRC = 320.0      # crop width in source pixels
-CELL_H_SRC = 330.0      # crop height in source pixels
-SHADOW = (200, 200, 255)  # lavender shadow colour used in the source art
+# Geometry of the hand-drawn art, in its own 500x500 pixel space. Both files
+# share the same horizontal placement; only the feet differ, because the
+# second drawing is the shortened "crouch" pose.
+SRC_FEET_X = 245.0
+SRC_TOP_Y = 53.0
+SRC_FEET_Y_STAND = 367.5
+SRC_FEET_Y_ANIM = 344.5
+SRC_BODY_SPLIT = 198.0  # head bottom / body top
 
-# frame = (name, body lift in units, head sx scale, head sy scale)
-# The lift is a *bob* of a few hundredths of a tile: the whole sprite is only
-# 2.6 units tall, so anything bigger pushes it out of its cell.
+ART_UNITS = 2.6  # how tall the hero is in game units (tiles)
+PXU = 52.0  # sprite sheet pixels per game unit: sharp at a 720p view
+
+SHADOW = (200, 200, 255)  # lavender shadow baked into the art
+
+# frame = (source, name, vertical bob in game units, head sx, head sy)
+# Frame 0 is the untouched standing pose: that is the idle sprite.
 FRAMES = [
-    ("stand", 0.000, 1.00, 1.00),
-    ("run_a", 0.070, 1.03, 0.97),
-    ("run_b", 0.115, 0.99, 1.02),
-    ("run_c", 0.070, 1.03, 0.97),
-    ("jump", 0.130, 0.96, 1.05),
-    ("fall", 0.000, 1.00, 1.04),
+    ("stand", "stand", 0.000, 1.00, 1.00),
+    ("anim", "run_a", 0.075, 1.04, 0.95),
+    ("anim", "run_b", 0.000, 0.97, 1.03),
+    ("anim", "run_c", 0.075, 1.04, 0.95),
+    ("anim", "jump", 0.150, 0.94, 1.07),
+    ("anim", "fall", 0.020, 1.00, 1.05),
 ]
 
 
@@ -160,166 +234,54 @@ def sample(src, w, h, x, y):
     return (r, g, b, a)
 
 
-def build_player_strip(src, w, h):
-    cell_w = int(round(CELL_W_SRC * UNITS_PER_SRC * PXU))
-    cell_h = int(round(CELL_H_SRC * UNITS_PER_SRC * PXU))
+def build_player_strip():
+    sw, sh, stand = png_load(STANDING)
+    aw, ah, anim = png_load(ANIMATED)
+    srcs = {"stand": (stand, sw, sh, SRC_FEET_Y_STAND), "anim": (anim, aw, ah, SRC_FEET_Y_ANIM)}
+    span = SRC_FEET_Y_STAND - SRC_TOP_Y  # tallest frame drives the cell size
+    units_per_src = ART_UNITS / span
+    cell_w = int(round(280.0 * units_per_src * PXU))
+    cell_h = int(round((span + 12.0) * units_per_src * PXU))
     strip_w = cell_w * len(FRAMES)
     out = bytearray(strip_w * cell_h * 4)
+    body_top_units = ART_UNITS - (SRC_FEET_Y_STAND - SRC_BODY_SPLIT) * units_per_src
 
-    body_top_units = ART_UNITS - (SRC_FEET_Y - SRC_BODY_BOTTOM_Y) * UNITS_PER_SRC
-
-    for fi, (_name, lift, sx, sy) in enumerate(FRAMES):
-        pivot_y = body_top_units * 0.35  # squash/stretch around the body middle
+    for fi, (which, _name, lift, sx, sy) in enumerate(FRAMES):
+        src, w, h, feet_y = srcs[which]
+        pivot_y = body_top_units * 0.35
         for j in range(cell_h):
             for i in range(cell_w):
                 ux = (i + 0.5) / PXU - (cell_w / PXU) * 0.5
                 uy = (cell_h - j - 0.5) / PXU  # up is positive, feet at 0
-
-                # This loop walks the *output* cell, so the pose has to be
-                # undone to find the source pixel:
-                #   output = (source - pivot) * scale + pivot + lift
-                #     =>   source = (output - lift - pivot) / scale + pivot
+                # output = (source - pivot) * scale + pivot + lift
                 in_head = uy > body_top_units + lift
                 uy -= lift
                 if in_head:
                     uy = (uy - pivot_y) / sy + pivot_y
                     ux /= sx
-
-                sxp = SRC_FEET_X + ux / UNITS_PER_SRC
-                syp = SRC_FEET_Y - uy / UNITS_PER_SRC
+                sxp = SRC_FEET_X + ux / units_per_src
+                syp = feet_y - uy / units_per_src
                 r, g, b, a = sample(src, w, h, sxp, syp)
                 o = (j * strip_w + fi * cell_w + i) * 4
                 if a:
                     out[o : o + 4] = bytes((r, g, b, a))
 
-    png_save(os.path.join(OUT_IMG, "player_strip.png"), strip_w, cell_h, bytes(out))
+    png_save(os.path.join(OUT_IMG, "player.png"), strip_w, cell_h, bytes(out))
+    print(f"  player cells: {cell_w}x{cell_h}, {len(FRAMES)} frames")
     return cell_w, cell_h
-
-
-# --------------------------------------------------------------------------
-# terrain
-# --------------------------------------------------------------------------
-
-
-TILE_PX = 124  # texels per world unit (tile) at scale 1
-
-
-def build_terrain():
-    """Flat 1-unit tiles: grass cap on top, dirt body, stone for deep rock.
-
-    Everything is derived from the source PNGs in the repo root, but with a
-    little deterministic texture added so large areas of ground do not read as
-    a flat slab of colour.
-    """
-    w, h, px = png_load(os.path.join(ROOT, "ground.png"))
-
-    # the grass band of the source is flat in its left ~10%: use those columns as
-    # the repeating tile so the surface never jumps between tiles
-    flat_cols = [46, 47, 48, 49]
-    grass_rows = 52
-    cap_h = int(TILE_PX * 0.34)
-
-    def rnd(x, y, salt=0):
-        """Deterministic value noise in [0, 1)."""
-        n = (x * 374761393 + y * 668265263 + salt * 1274126177) & 0xFFFFFFFF
-        n = (n ^ (n >> 13)) * 1274126177 & 0xFFFFFFFF
-        return ((n ^ (n >> 16)) & 0xFFFF) / 65536.0
-
-    tile = bytearray(TILE_PX * TILE_PX * 4)
-    for y in range(TILE_PX):
-        for x in range(TILE_PX):
-            o = (y * TILE_PX + x) * 4
-            if y < cap_h:
-                sy = y * grass_rows / cap_h
-                c = px[(int(sy) * w + flat_cols[x % len(flat_cols)]) * 4 :][:4]
-                # darker lip where the grass meets the dirt
-                if y > cap_h - 7:
-                    k = 1.0 - (cap_h - y) / 7.0
-                    c = bytes(
-                        (int(c[0] * (1 - 0.35 * k)), int(c[1] * (1 - 0.35 * k)),
-                         int(c[2] * (1 - 0.35 * k)), 255)
-                    )
-            else:
-                # dirt with soft speckles and a few pebbles
-                base = 0.86 + 0.28 * rnd(x // 3, y // 3, 1)
-                n = rnd(x, y, 2)
-                if n > 0.988:
-                    base *= 1.45  # pebble
-                elif n > 0.93:
-                    base *= 0.82
-                c = bytes(
-                    (
-                        min(255, int(131 * base)),
-                        min(255, int(88 * base)),
-                        min(255, int(28 * base)),
-                        255,
-                    )
-                )
-            tile[o : o + 4] = c
-    png_save(os.path.join(OUT_IMG, "grass.png"), TILE_PX, TILE_PX, bytes(tile))
-
-    # pure dirt: a darker, calmer version of the same body
-    dirt = bytearray()
-    for y in range(TILE_PX):
-        for x in range(TILE_PX):
-            base = 0.78 + 0.26 * rnd(x // 4, y // 4, 3)
-            n = rnd(x, y, 4)
-            if n > 0.99:
-                base *= 1.35
-            elif n > 0.94:
-                base *= 0.88
-            dirt += bytes(
-                (
-                    min(255, int(118 * base)),
-                    min(255, int(78 * base)),
-                    min(255, int(26 * base)),
-                    255,
-                )
-            )
-    png_save(os.path.join(OUT_IMG, "dirt.png"), TILE_PX, TILE_PX, bytes(dirt))
-
-    sw, sh, spx = png_load(os.path.join(ROOT, "stone.png"))
-    # crop a calm patch of stone.png, clean the magenta glitches, add mortar
-    patch = bytearray()
-    fixed = 0
-    for y in range(TILE_PX):
-        for x in range(TILE_PX):
-            i = ((y + 240) * sw + x) * 4
-            r, g, b, a = spx[i : i + 4]
-            if abs(r - b) > 60 or (r > 150 and b > 150):
-                r = g = b = 109
-                fixed += 1
-            # brick pattern: two rows of blocks per tile
-            row = y * 2 // TILE_PX
-            off = 0 if row % 2 == 0 else TILE_PX // 4
-            mortar = (y % (TILE_PX // 2) < 3) or ((x + off) % (TILE_PX // 2) < 3)
-            k = 0.72 if mortar else 1.0
-            shade = 0.92 + 0.12 * rnd(x // 3, y // 3, 5)
-            patch += bytes(
-                (
-                    int(r * k * shade),
-                    int(g * k * shade),
-                    int(b * k * shade),
-                    255,
-                )
-            )
-    print(f"  stone: cleaned {fixed} glitch pixels")
-    png_save(os.path.join(OUT_IMG, "stone.png"), TILE_PX, TILE_PX, bytes(patch))
 
 
 def build_icon():
     w, h, px = png_load(os.path.join(ROOT, "icon.png"))
-    # the icon is a wordmark with transparent bands: crop to its content
     x0, y0, x1, y1 = w, h, 0, 0
     for y in range(h):
         for x in range(w):
             if px[(y * w + x) * 4 + 3] > 0:
                 x0, y0 = min(x0, x), min(y0, y)
                 x1, y1 = max(x1, x), max(y1, y)
-    # square it around the centre so the taskbar icon is not squashed
     cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
     half = max(x1 - x0, y1 - y0) / 2 + 4
-    side = 64
+    side = 128
     out = bytearray(side * side * 4)
     for j in range(side):
         for i in range(side):
@@ -331,9 +293,9 @@ def build_icon():
     png_save(os.path.join(OUT_IMG, "icon.png"), side, side, bytes(out))
 
 
-# --------------------------------------------------------------------------
+# ---------------------------------------------------------------------------
 # sound effects
-# --------------------------------------------------------------------------
+# ---------------------------------------------------------------------------
 
 SR = 44100
 
@@ -375,41 +337,39 @@ def build_sfx():
     tri = lambda p: 4.0 * abs((p % 1.0) - 0.5) - 1.0
     sine = lambda p: math.sin(2 * math.pi * (p % 1.0))
 
-    # jump: quick upward blip
     write_wav(
         os.path.join(OUT_SFX, "jump.wav"),
         tone(lambda t: 330 + 620 * t / 0.16, 0.16, sq, 0.28),
     )
-    # land: soft low thud
+    # the double jump is a rising airy swoosh: triangle + a touch of square
+    whoosh = tone(lambda t: 420 + 2200 * t / 0.30, 0.30, lambda p: 0.75 * tri(p) + 0.25 * sq(p), 0.24)
+    whoosh += tone(lambda t: 900 + 3000 * t / 0.30, 0.30, sine, 0.08)
+    write_wav(os.path.join(OUT_SFX, "boost.wav"), whoosh)
     write_wav(
         os.path.join(OUT_SFX, "land.wav"),
         tone(lambda t: 170 - 500 * t, 0.12, tri, 0.5),
     )
-    # coin: two-note chime
     coin = tone(lambda t: 988 if t < 0.07 else 1319, 0.22, sq, 0.18)
     coin += tone(lambda t: 1976 if t < 0.07 else 2637, 0.22, sine, 0.12)
     write_wav(os.path.join(OUT_SFX, "coin.wav"), coin)
-    # hurt: falling growl
-    write_wav(
-        os.path.join(OUT_SFX, "hurt.wav"),
-        tone(lambda t: 300 * math.exp(-4 * t), 0.34, sq, 0.22),
-    )
-    # win: little arpeggio
     notes = [523, 659, 784, 1047, 1319]
     win = []
     for k, f in enumerate(notes):
         win += tone(lambda t, f=f: f, 0.16, lambda p: 0.6 * sq(p) + 0.4 * sine(p), 0.2)
     write_wav(os.path.join(OUT_SFX, "win.wav"), win)
-    # checkpoint: gentle ping
     write_wav(
         os.path.join(OUT_SFX, "checkpoint.wav"),
         tone(lambda t: 1175 + 300 * t, 0.25, lambda p: 0.5 * sine(p) + 0.5 * tri(p), 0.3),
     )
+    # falling into a pit / losing a life: a short, soft "oops", not a scare
+    hurt = tone(lambda t: 300 - 620 * t, 0.34, lambda p: 0.6 * tri(p) + 0.4 * sine(p), 0.30)
+    hurt += tone(lambda t: 150 - 260 * t, 0.34, sine, 0.14)
+    write_wav(os.path.join(OUT_SFX, "hurt.wav"), hurt)
 
 
-# --------------------------------------------------------------------------
-# fonts
-# --------------------------------------------------------------------------
+# ---------------------------------------------------------------------------
+# fonts (already subset with Cyrillic + ASCII in assets/fonts)
+# ---------------------------------------------------------------------------
 
 GLYPHS = (
     "".join(chr(c) for c in range(0x20, 0x7F))
@@ -418,23 +378,25 @@ GLYPHS = (
     + "«»—–…•·×→↑★♥▲▼◀▶№°"
 )
 
+SOURCE_FONTS = "/tmp/fonts"
+FONT_PAIRS = [
+    ("Montserrat-ExtraBold.ttf", "display.ttf"),
+    ("Montserrat-SemiBold.ttf", "ui.ttf"),
+]
+
 
 def build_fonts():
-    src_dir = "/tmp/fonts"
-    pairs = [
-        ("Montserrat-ExtraBold.ttf", "display.ttf"),
-        ("Montserrat-SemiBold.ttf", "ui.ttf"),
-    ]
-    if not os.path.isdir(src_dir):
-        print("  ! source fonts missing in /tmp/fonts, skipping subsetting")
+    """Subset Montserrat to ASCII + Cyrillic + arrows/star symbols."""
+    if not os.path.isdir(SOURCE_FONTS):
+        print("  ! source fonts missing in /tmp/fonts, keeping assets/fonts as is")
         return
     try:
         from fontTools import subset
     except ImportError:
-        print("  ! fonttools not installed, skipping subsetting")
+        print("  ! fonttools not installed, keeping assets/fonts as is")
         return
-    for src, dst in pairs:
-        path = os.path.join(src_dir, src)
+    for src, dst in FONT_PAIRS:
+        path = os.path.join(SOURCE_FONTS, src)
         if not os.path.exists(path):
             print("  ! missing", path)
             continue
@@ -460,10 +422,9 @@ def build_fonts():
 
 def main():
     print("player sprite sheet:")
-    pw, ph, src = png_load(os.path.join(ROOT, "player (standing).png"))
-    build_player_strip(src, pw, ph)
-    print("terrain:")
-    build_terrain()
+    build_player_strip()
+    print("terrain atlases:")
+    build_ground()
     build_icon()
     print("sound effects:")
     build_sfx()
