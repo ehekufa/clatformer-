@@ -193,9 +193,19 @@ jobs:
 
       - name: Install the Android SDK packages
         run: |
-          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
-            "platform-tools" "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018"
+          set -eux
+          # the runner image ships the cmdline tools in one of two places
+          sdkmanager=$(command -v sdkmanager || true)
+          if [ -z "$sdkmanager" ]; then
+            if [ -x "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" ]; then
+              sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+            else
+              sdkmanager="$ANDROID_HOME/tools/bin/sdkmanager"
+            fi
+          fi
+          yes | "$sdkmanager" --licenses > /dev/null || true
+          "$sdkmanager" "platform-tools" "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018"
+          ls "$ANDROID_HOME/ndk"
 
       - name: Bootstrap the Ran SDK
         shell: bash
