@@ -74,13 +74,13 @@ jobs:
         run: |
           set -eux
           cd "$RUNNER_TEMP/clatformer-release/game"
-          rm -f menu pause play jump boost later result
+          rm -f menu pause play jump boost tip later result
           {
             CLATFORMER_TEST=headless CLATFORMER_CAPTURE=1 ./clatformer
             ls -l
           } 2>&1 | tee "$RUNNER_TEMP/build.log"
           mkdir -p "$RUNNER_TEMP/shots"
-          for shot in menu pause play jump boost later result; do
+          for shot in menu pause play jump boost tip later result; do
             python3 "$GITHUB_WORKSPACE/tools/render_scene.py" "$shot" "$RUNNER_TEMP/shots/$shot.png" 2>&1 | tee -a "$RUNNER_TEMP/build.log"
           done
           python3 tools/check_shots.py "$RUNNER_TEMP/shots" 2>&1 | tee -a "$RUNNER_TEMP/build.log"

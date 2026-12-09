@@ -11,6 +11,7 @@
 |---|---|
 | ![Игра](docs/shots/play.png) | ![Прыжок](docs/shots/jump.png) |
 | ![Двойной прыжок](docs/shots/boost.png) | ![Пауза](docs/shots/pause.png) |
+| ![Подсказка про двойной прыжок](docs/shots/tip.png) | ![Дальше по уровню](docs/shots/later.png) |
 
 ## Как играть
 
@@ -25,6 +26,10 @@
 Двойной прыжок не просто подкидывает: герой получает толчок вперёд, и именно
 так берутся дальние пропасти. Есть coyote time (можно прыгнуть сразу после
 края) и буфер прыжка (нажатие чуть раньше приземления не пропадает).
+
+Первый раз, когда герой подбегает к полке, до которой одним прыжком не достать,
+сверху выезжает подсказка «Двойной прыжок!». Она висит пару секунд, уезжает
+обратно вверх и больше не появляется — до следующего «Заново».
 
 ## Что внутри
 
@@ -100,7 +105,7 @@ CLATFORMER_TEST=headless ./clatformer
 # CLATFORMER: done lives=3 coins=25/56 score=6180 seconds=34 x=25412
 
 CLATFORMER_TEST=headless CLATFORMER_CAPTURE=1 ./clatformer
-# пишет menu/pause/play/jump/boost/later/result — не картинки, а список
+# пишет menu/pause/play/jump/boost/tip/later/result — не картинки, а список
 # примитивов, которые игра попросила бы нарисовать raylib
 python3 tools/render_scene.py menu menu.png
 ```

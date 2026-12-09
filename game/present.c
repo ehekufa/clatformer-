@@ -57,8 +57,9 @@ static const char *shot_name(int f) {
     case 50: return "pause";
     case 150: return "play";
     case 300: return "jump";
-    case 450: return "boost";
-    case 620: return "later";
+    case 330: return "boost";
+    case 278: return "tip";    /* the double-jump lesson, fully on screen */
+    case 420: return "later";
     case 663: return "result";
     default: return NULL;
     }
@@ -374,12 +375,12 @@ static void layout(void) {
     card_title = (Rectangle){VIEW_W * 0.5f - 340, 96, 680, 152};
     card_tip = (Rectangle){VIEW_W * 0.5f - 340, 596, 680, 100};
 
-    btn_resume = (Rectangle){VIEW_W * 0.5f - 200, VIEW_H * 0.5f - 54, 400, 58};
-    btn_restart = (Rectangle){VIEW_W * 0.5f - 200, VIEW_H * 0.5f + 16, 400, 50};
-    btn_home = (Rectangle){VIEW_W * 0.5f - 200, VIEW_H * 0.5f + 78, 400, 46};
+    btn_resume = (Rectangle){VIEW_W * 0.5f - 200, VIEW_H * 0.5f - 66, 400, 62};
+    btn_restart = (Rectangle){VIEW_W * 0.5f - 200, VIEW_H * 0.5f + 13, 400, 56};
+    btn_home = (Rectangle){VIEW_W * 0.5f - 200, VIEW_H * 0.5f + 88, 400, 52};
     btn_again = (Rectangle){VIEW_W * 0.5f - 200, VIEW_H * 0.5f + 60, 400, 58};
-    btn_r_again = (Rectangle){VIEW_W * 0.5f - 140, VIEW_H * 0.5f + 92, 280, 56};
-    btn_r_home = (Rectangle){VIEW_W * 0.5f - 140, VIEW_H * 0.5f + 160, 280, 46};
+    btn_r_again = (Rectangle){VIEW_W * 0.5f - 140, VIEW_H * 0.5f + 96, 280, 58};
+    btn_r_home = (Rectangle){VIEW_W * 0.5f - 140, VIEW_H * 0.5f + 170, 280, 48};
 }
 
 static Vector2 pointer(void) { return (Vector2){(GetMouseX() - ox) / U, (GetMouseY() - oy) / U}; }
@@ -547,6 +548,75 @@ static void coin_icon(float x, float y, float r) {
     d_ellipse((int)x, (int)y, (int)(r * 0.34f), (int)(r * 0.62f), Fade(cream, 0.9f));
 }
 
+// ---------------------------------------------------------------------------
+// buttons. Same shape everywhere: a soft drop shadow, a body, a darker grey
+// bottom edge and a rim. The rim goes black while the button is held, which is
+// what makes the press visible.
+// ---------------------------------------------------------------------------
+
+static const Color rim_idle = {30, 38, 62, 235};
+static const Color rim_hot = {0, 0, 0, 255};
+static int press_id = -1;   /* which button the finger is on right now */
+static int press_t = 0;     /* frames since it went down */
+static int release_id = 0;  /* a finished press, waiting to be acted on */
+static int ui_blocked = 0;  /* release the finger on the new screen first */
+
+static int ui_pressed(int id, Vector2 m, Rectangle r) {
+    (void)m;
+    (void)r;
+    return press_id == id;
+}
+
+static void button(Rectangle r, const char *label, int variant, int id) {
+    Vector2 m = (capture) ? (Vector2){-999, -999} : pointer();
+    int hot = ui_pressed(id, m, r);
+    float sink = hot ? 4.0f : 0.0f;
+
+    // a soft shadow cast by the whole key
+    d_round(r.x - 3, r.y + 12, r.width + 6, r.height, r.height * 0.30f, Fade((Color){14, 20, 36, 255}, 0.30f));
+
+    Color body = (variant == 0) ? (Color){86, 214, 172, 255} : (Color){56, 70, 108, 255};
+    Color top = (variant == 0) ? (Color){126, 240, 205, 255} : (Color){74, 90, 132, 255};
+    if (variant == 2) { body = (Color){70, 62, 40, 255}; top = (Color){96, 86, 58, 255}; }
+    Color rim = hot ? rim_hot : rim_idle;
+
+    // the bottom slab: a light grey, half-transparent edge that shows how far
+    // the cap can travel and makes the button look like a physical key
+    d_round(r.x, r.y + 9, r.width, r.height, r.height * 0.30f, (Color){120, 128, 146, 150});
+    d_round(r.x, r.y + 9, r.width, r.height, r.height * 0.30f, Fade((Color){236, 240, 248, 255}, 0.16f));
+    // the cap itself, which sinks into that edge when held
+    d_round(r.x, r.y + sink, r.width, r.height, r.height * 0.30f, body);
+    d_round(r.x + 4, r.y + sink + 4, r.width - 8, r.height * 0.44f, r.height * 0.22f, Fade(top, 0.50f));
+    d_ring(r.x, r.y + sink, r.width, r.height, r.height * 0.30f, hot ? 5.0f : 4.0f, rim);
+
+    float size = r.height * 0.40f;
+    if (size > 32.0f) size = 32.0f;
+    Color ink_text = (variant == 0) ? (Color){12, 40, 30, 255} : cream;
+    center(label, r.x + r.width * 0.5f, r.y + sink + r.height * 0.5f - size * 0.62f, size, ink_text);
+}
+
+static Rectangle ui_rect(int id) {
+    switch (id) {
+    case 1: return btn_play;
+    case 2: return btn_resume;
+    case 3: return btn_restart;
+    case 4: return btn_home;
+    case 5: return btn_r_again;
+    case 6: return btn_r_home;
+    case 7: return btn_pause;
+    default: return (Rectangle){0, 0, 0, 0};
+    }
+}
+
+// Which button is under the finger right now, 0 for none.
+static int ui_hit(Vector2 m) {
+    for (int id = 1; id <= 7; ++id) {
+        Rectangle r = ui_rect(id);
+        if (r.width > 0 && inside(m, r)) return id;
+    }
+    return 0;
+}
+
 static void draw_hud(void) {
     char buf[96];
     // a soft scrim, so the numbers stay readable against bright clouds
@@ -578,33 +648,76 @@ static void draw_hud(void) {
         d_tri(hx - 10, hy, hx + 10, hy, hx, hy + 12, c);
     }
 
-    panel(btn_pause, Fade(ink, 0.82f), Fade(lilac, 0.48f));
-    d_round(btn_pause.x + 17, btn_pause.y + 16, 6, 20, 2.5f, cream);
-    d_round(btn_pause.x + 29, btn_pause.y + 16, 6, 20, 2.5f, cream);
+    Vector2 pm = (capture) ? (Vector2){-999, -999} : pointer();
+    int phot = ui_pressed(7, pm, btn_pause);
+    d_round(btn_pause.x, btn_pause.y + 5, btn_pause.width, btn_pause.height, 13.0f, (Color){34, 44, 70, 255});
+    d_round(btn_pause.x, btn_pause.y + (phot ? 3.0f : 0.0f), btn_pause.width, btn_pause.height, 13.0f,
+            Fade(ink, 0.86f));
+    d_ring(btn_pause.x, btn_pause.y + (phot ? 3.0f : 0.0f), btn_pause.width, btn_pause.height, 13.0f,
+           phot ? 4.0f : 3.0f, phot ? rim_hot : rim_idle);
+    float py2 = btn_pause.y + (phot ? 3.0f : 0.0f);
+    d_round(btn_pause.x + 17, py2 + 16, 6, 20, 2.5f, cream);
+    d_round(btn_pause.x + 29, py2 + 16, 6, 20, 2.5f, cream);
+}
+
+// A pad button: same body, grey edge and black-when-held rim as the menus,
+// but a pad is held rather than tapped, so it sinks while the finger is on it.
+static void pad(Rectangle r, Color body, Color top, int held) {
+    float sink = held ? 4.0f : 0.0f;
+    d_round(r.x - 2, r.y + 10, r.width + 4, r.height, r.height * 0.30f, Fade((Color){16, 22, 38, 255}, 0.30f));
+    d_round(r.x, r.y + 8, r.width, r.height, r.height * 0.30f, (Color){134, 142, 158, 120});
+    d_round(r.x, r.y + sink, r.width, r.height, r.height * 0.30f, body);
+    d_round(r.x + 4, r.y + sink + 4, r.width - 8, r.height * 0.44f, r.height * 0.22f, Fade(top, 0.45f));
+    d_ring(r.x, r.y + sink, r.width, r.height, r.height * 0.30f, held ? 5.0f : 4.0f,
+           held ? rim_hot : rim_idle);
 }
 
 static void draw_pads(void) {
-    Color base = Fade(ink, 0.52f), rim = Fade(cream, 0.28f);
-    panel(pad_left, base, rim);
-    panel(pad_right, base, rim);
-    panel(pad_jump, Fade(ink, 0.60f), Fade(mint, 0.72f));
-    float cy = pad_left.y + pad_left.height * 0.5f;
-    d_tri(pad_left.x + 20, cy, pad_left.x + 46, cy - 15, pad_left.x + 46, cy + 15, cream);
-    d_tri(pad_right.x + pad_right.width - 20, cy, pad_right.x + pad_right.width - 46, cy - 15,
-          pad_right.x + pad_right.width - 46, cy + 15, cream);
-    center("▲", pad_jump.x + pad_jump.width * 0.5f, pad_jump.y + 16, 36, cream);
-    center("▲", pad_jump.x + pad_jump.width * 0.5f, pad_jump.y + 50, 22, Fade(mint, 0.72f));
+    int left = touch_axis < 0 || (axis_state < 0);
+    int right = touch_axis > 0 || (axis_state > 0);
+    int jumping = jump_down != 0;
+    pad(pad_left, (Color){52, 66, 104, 210}, (Color){74, 90, 132, 255}, left);
+    pad(pad_right, (Color){52, 66, 104, 210}, (Color){74, 90, 132, 255}, right);
+    pad(pad_jump, (Color){56, 150, 126, 220}, (Color){126, 240, 205, 255}, jumping);
+    float cy = pad_left.y + pad_left.height * 0.5f - (left ? 4.0f : 0.0f);
+    d_tri(pad_left.x + 22, cy, pad_left.x + 48, cy - 15, pad_left.x + 48, cy + 15, cream);
+    d_tri(pad_right.x + pad_right.width - 22, cy, pad_right.x + pad_right.width - 48, cy - 15,
+          pad_right.x + pad_right.width - 48, cy + 15, cream);
+    float jy = pad_jump.y + (jumping ? 4.0f : 0.0f);
+    center("▲", pad_jump.x + pad_jump.width * 0.5f, jy + 14, 34, cream);
+    center("▲", pad_jump.x + pad_jump.width * 0.5f, jy + 44, 20, Fade(mint, 0.70f));
 }
 
-static void primary(Rectangle r, const char *label, float size) {
-    d_round(r.x, r.y + 5, r.width, r.height, r.height * 0.24f, Fade(ink, 0.30f));
-    panel(r, Fade(mint, 0.22f), mint);
-    center(label, r.x + r.width * 0.5f, r.y + r.height * 0.5f - size * 0.62f, size, cream);
-}
+// ---------------------------------------------------------------------------
+// the double-jump lesson. It flies in from above the screen, hangs for a few
+// seconds, then flies back up and is gone. Purely visual: the game keeps
+// running underneath, so the player can try the move while reading it.
+// ---------------------------------------------------------------------------
 
-static void quiet(Rectangle r, const char *label, float size) {
-    panel(r, Fade(ink, 0.78f), Fade(cream, 0.20f));
-    center(label, r.x + r.width * 0.5f, r.y + r.height * 0.5f - size * 0.6f, size, Fade(cream, 0.88f));
+static void draw_tip(int t) {
+    float in = clampf((float)t / 26.0f, 0.0f, 1.0f);
+    float out = clampf(((float)t - 300.0f) / 46.0f, 0.0f, 1.0f);
+    float ease_in = 1.0f - (1.0f - in) * (1.0f - in) * (1.0f - in);
+    float ease_out = out * out;
+    // starts above the screen and slides down into place, then flies back up
+    float rest = 158.0f;
+    float y = -150.0f + (rest + 150.0f) * ease_in - 360.0f * ease_out;
+    float a = fminf(in * 2.0f, 1.0f) * (1.0f - ease_out);
+    if (a <= 0.01f) return;
+
+    float w = 470.0f, h = 108.0f;
+    // centred, just under the HUD pills: it is the first thing the eye lands on
+    Rectangle r = {VIEW_W * 0.5f - w * 0.5f, 8.0f + y, w, h};
+
+    d_round(r.x - 2, r.y + 10, r.width + 4, r.height, 22.0f, Fade((Color){16, 22, 38, 255}, 0.30f * a));
+    d_round(r.x, r.y, r.width, r.height, 22.0f, Fade((Color){22, 30, 54, 255}, 0.94f * a));
+    d_round(r.x, r.y + r.height - 16, r.width, 16, 8.0f, Fade((Color){134, 142, 158, 128}, 0.35f * a));
+    d_ring(r.x, r.y, r.width, r.height, 22.0f, 4.0f, Fade((Color){0, 0, 0, 255}, a));
+
+
+    text("Двойной прыжок!", r.x + 22, r.y + 14, 26, Fade(sun, a));
+    text("В воздухе нажми прыжок ещё раз —", r.x + 22, r.y + 48, 17, Fade(cream, 0.92f * a));
+    text("герой подлетит и рванёт вперёд.", r.x + 22, r.y + 70, 17, Fade(cream, 0.92f * a));
 }
 
 static void draw_menu(void) {
@@ -620,31 +733,22 @@ static void draw_menu(void) {
     else snprintf(buf, sizeof buf, "Добеги до флага и не потеряй монеты");
     text(buf, card.x + 28, card.y + card.height - 32, 19, Fade(cream, 0.80f));
 
-    primary(btn_play, "Играть", 32);
-    quiet(btn_hint, "A D / ← → — бег     SPACE — прыжок", 18);
-
-    Rectangle tip = card_tip;
-    panel(tip, Fade(ink, 0.66f), Fade(sun, 0.36f));
-    text("Двойной прыжок", tip.x + 22, tip.y + 16, 21, sun);
-    text("Нажми прыжок второй раз в воздухе: герой подлетит и", tip.x + 22, tip.y + 46, 17,
-         Fade(cream, 0.86f));
-    text("рванёт вперёд. Именно так берутся дальние пропасти.", tip.x + 22, tip.y + 68, 17,
-         Fade(cream, 0.86f));
+    button(btn_play, "Играть", 0, 1);
 }
 
 static void draw_pause(void) {
     d_rect(0, 0, VIEW_W, VIEW_H, Fade(ink, 0.62f));
-    Rectangle card = {VIEW_W * 0.5f - 250, VIEW_H * 0.5f - 130, 500, 300};
+    Rectangle card = {VIEW_W * 0.5f - 260, VIEW_H * 0.5f - 170, 520, 340};
     panel(card, Fade(ink, 0.96f), Fade(lilac, 0.55f));
-    center("Пауза", VIEW_W * 0.5f, card.y + 26, 40, cream);
-    primary(btn_resume, "Продолжить", 24);
-    quiet(btn_restart, "Заново", 20);
-    quiet(btn_home, "В меню", 18);
+    center("Пауза", VIEW_W * 0.5f, card.y + 30, 40, cream);
+    button(btn_resume, "Продолжить", 0, 2);
+    button(btn_restart, "Заново", 1, 3);
+    button(btn_home, "В меню", 1, 4);
 }
 
 static void draw_result(void) {
     d_rect(0, 0, VIEW_W, VIEW_H, Fade(ink, 0.60f));
-    Rectangle card = {VIEW_W * 0.5f - 300, VIEW_H * 0.5f - 212, 600, 420};
+    Rectangle card = {VIEW_W * 0.5f - 300, VIEW_H * 0.5f - 238, 600, 476};
     panel(card, Fade(ink, 0.96f), Fade(n_lives > 0 ? mint : coral, 0.70f));
     char buf[96];
     center(n_lives > 0 ? "У Р О В Е Н Ь   П Р О Й Д Е Н" : "Ж И З Н И   К О Н Ч И Л И С Ь",
@@ -660,8 +764,8 @@ static void draw_result(void) {
         snprintf(buf, sizeof buf, "Рекорд  %d", n_best);
         center(buf, VIEW_W * 0.5f, card.y + 216, 17, Fade(cream, 0.62f));
     }
-    primary(btn_r_again, "Ещё раз", 24);
-    quiet(btn_r_home, "В меню", 17);
+    button(btn_r_again, "Ещё раз", 0, 5);
+    button(btn_r_home, "В меню", 1, 6);
 }
 
 // ---------------------------------------------------------------------------
@@ -871,6 +975,18 @@ int64_t cl_pose(int64_t x, int64_t y, int64_t vx, int64_t vy, int64_t look, int6
     return 0;
 }
 
+static int tip_age = -1;
+
+int64_t cl_tip(int64_t t) {
+    tip_age = (int)t;
+    return 0;
+}
+
+int64_t cl_tip_off(void) {
+    tip_age = -1;
+    return 0;
+}
+
 int64_t cl_effect(int64_t kind, int64_t x, int64_t y) {
     if (!headless || capture) spawn((int)kind, (float)x, (float)y);
     return 0;
@@ -909,6 +1025,7 @@ int64_t cl_end(void) {
     } else {
         draw_result();
     }
+    if (tip_age > 0) draw_tip(tip_age);
     if (capture) {
         if (scene) scene_shot(pending_shot ? pending_shot : "frame");
         return 0;
@@ -936,7 +1053,7 @@ int64_t cl_poll(void) {
         // one JSON file per interesting frame; the frames in between draw nothing
         pending_shot = shot_name(frame);
         if (pending_shot) {
-            if (strcmp(pending_shot, "later") == 0) cam_override = 6900.0f;
+            if (strcmp(pending_shot, "later") == 0) cam_override = 3000.0f;
             scene_open(pending_shot);
         } else if (!scene) {
             scene_open("walk");  /* a filler frame still has to draw the world */
@@ -1005,29 +1122,54 @@ int64_t cl_poll(void) {
     touch_jump_was = touch_jump;
 
     Vector2 m = pointer();
-    int click = IsMouseButtonPressed(MOUSE_BUTTON_LEFT);
-    int tap = mobile() && jump_edge;
+
+    // One button at a time. A press belongs to the button it started on, so
+    // dragging off it cancels, and every press is released before the action
+    // fires: a tap can never be read twice, and the next screen never starts
+    // with a finger still "down" on the button that opened it.
+    int down = IsMouseButtonDown(MOUSE_BUTTON_LEFT) || GetTouchPointCount() > 0;
+    int hit = down ? ui_hit(m) : 0;
+    if (hit != 0 && press_id == -1 && !ui_blocked) {
+        press_id = hit;
+        press_t = 0;
+    }
+    if (!down) {
+        if (press_id != -1 && press_t > 0) release_id = press_id;
+        press_id = -1;
+    }
+    if (press_id != -1) ++press_t;
+
+    // the previous finger-up was the end of the press that opened this screen
+    if (ui_blocked && !down) ui_blocked = 0;
+
+    if (release_id != 0) {
+        int r = release_id;
+        release_id = 0;
+        ui_blocked = 1;
+        if (view_mode == 0 && r == 1) action = 1;
+        else if (view_mode == 1 && r == 7) action = 2;
+        else if (view_mode == 2 && r == 2) action = 3;
+        else if (view_mode == 2 && r == 3) action = 1;
+        else if (view_mode == 2 && r == 4) action = 4;
+        else if (view_mode == 3 && r == 5) action = 5;
+        else if (view_mode == 3 && r == 6) action = 4;
+    }
 
     if (view_mode == 0) {
         if (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_ONE) || IsKeyPressed(KEY_SPACE)) action = 1;
-        if (click && inside(m, btn_play)) action = 1;
         if (IsKeyPressed(KEY_ESCAPE)) return 0;
     } else if (view_mode == 1) {
         if (IsKeyPressed(KEY_ESCAPE) || IsKeyPressed(KEY_P)) action = 2;
-        if (click && inside(m, btn_pause)) action = 2;
         if (IsKeyPressed(KEY_R)) action = 1;
     } else if (view_mode == 2) {
         if (IsKeyPressed(KEY_ESCAPE) || IsKeyPressed(KEY_P) || IsKeyPressed(KEY_ENTER)) action = 3;
-        if (click && inside(m, btn_resume)) action = 3;
-        if (click && inside(m, btn_restart)) action = 1;
-        if (click && inside(m, btn_home)) action = 4;
         jump_edge = 0;
     } else {
-        if (IsKeyPressed(KEY_ENTER) || (click && inside(m, btn_r_again))) action = 5;
-        if ((click && inside(m, btn_r_home)) || IsKeyPressed(KEY_ESCAPE)) action = 4;
+        if (IsKeyPressed(KEY_ENTER)) action = 5;
+        if (IsKeyPressed(KEY_ESCAPE)) action = 4;
         jump_edge = 0;
     }
-    (void)tap;
+    (void)press_t;
     (void)hero_vy;
     (void)hero_grounded;
     (void)hero_vx;

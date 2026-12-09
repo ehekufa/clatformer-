@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check the rendered screen previews: six files, all 1280x720."""
+"""Check the rendered screen previews: eight files, all 1280x720."""
 
 import pathlib
 import sys
@@ -7,7 +7,7 @@ import sys
 from PIL import Image
 
 shots = sorted(pathlib.Path(sys.argv[1]).glob("*.png"))
-expected = {"menu", "pause", "play", "jump", "boost", "later", "result"}
+expected = {"menu", "pause", "play", "jump", "boost", "tip", "later", "result"}
 missing = expected - {p.stem for p in shots}
 assert not missing, f"missing screens: {sorted(missing)}"
 for path in shots:

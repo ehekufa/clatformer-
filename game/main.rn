@@ -23,6 +23,8 @@ unsafe extern "C" {
     fn cl_cloud(x: i64, y: i64, w: i64, phase: i64) -> i64;
     fn cl_flag(x: i64, ground: i64) -> i64;
     fn cl_pose(x: i64, y: i64, vx: i64, vy: i64, look: i64, grounded: i64) -> i64;
+    fn cl_tip(t: i64) -> i64;
+    fn cl_tip_off() -> i64;
     fn cl_effect(kind: i64, x: i64, y: i64) -> i64;
     fn cl_flash() -> i64;
 
@@ -88,6 +90,10 @@ let SND_CHECK = 7;
 let FLAG = 254;
 let CP2 = 149;
 
+// The double-jump lesson pops up over the first shelf that needs a second
+// jump: the middle of the second ground run, in centimetres.
+let TUTOR_PIT = 3200;
+
 // ---------------------------------------------------------------------------
 // state (globals must precede the Amber table that is declared with them)
 // ---------------------------------------------------------------------------
@@ -116,6 +122,9 @@ let mut checkpoint = 2;
 let mut shake = 0;
 let mut world = 0;
 let mut flash = 0;
+// the double-jump lesson: once it has been shown, it is gone for good
+let mut tutor = 0;
+let mut tutor_done = false;
 
 // ---------------------------------------------------------------------------
 // the level
@@ -162,12 +171,15 @@ amber fn coin(out: [i64], x: i64, row: i64) { put(out, x, row, 4); }
 // One ground run and everything standing on it. Keeping the decorations in
 // one place guarantees the spacing the movement needs:
 //   * an island at +3 (rows 8-9) is the only thing overhead, and it is over
-//     the flat take-off end of the run, so nothing ever blocks a jump,
+//     the flat take-off end of the run, so nothing ever blocks a jump; it
+//     hangs exactly two jumps up, which is the first lesson of the game,
 //   * a low step at +10 is walk-on-able,
 //   * a tall wall at +16 has three clear tiles in front of it to jump from,
 //   * nothing hangs over a pit, so every jump ends on solid ground.
 amber fn segment(out: [i64], x: i64, w: i64) {
     ground(out, x, w);
+    // A ledge three tiles into every run, high enough that only a second jump
+    // in the air reaches it. The first one is where the lesson pops up.
     island(out, x + 3, 8, 4);
     coin(out, x + 4, 6);
     coin(out, x + 5, 6);
@@ -312,6 +324,7 @@ fn reset_run(g: [i64]) {
     checkpoint = 2;
     flash = 0;
     anim_clock = 0;
+    tutor = 0;   // an old pop-up never survives a restart
     respawn();
     mode = PLAY;
 }
@@ -339,12 +352,25 @@ fn finish() {
 // one simulation tick
 // ---------------------------------------------------------------------------
 
+// A tip is a single pop-up: it rises out of the top of the screen, settles,
+// and after a while flies back up and disappears. All of it is time, not a
+// modal, so the game never stops for it.
+fn tutor_step() {
+    if (mode != PLAY || tutor_done) { return; }
+    if (tutor == 0 && px > TUTOR_PIT) { tutor = 1; }
+    if (tutor > 0) {
+        tutor = tutor + 1;
+        if (tutor > 360) { tutor = 0; tutor_done = true; }
+    }
+}
+
 fn tick(g: [i64], ax: i64, press: i64, hold: i64) {
     if (mode != PLAY) { return; }
     ticks = ticks + 1;
     seconds = ticks / 60;
     if (shake > 0) { shake = shake - 1; }
     if (flash > 0) { flash = flash - 1; }
+    tutor_step();
 
     if (ax > 0) { facing = 1; }
     if (ax < 0) { facing = 0 - 1; }
@@ -561,6 +587,13 @@ fn draw(g: [i64]) {
     let mut og = 0;
     if (grounded) { og = 1; }
     let p = unsafe { cl_pose(px, py, vx, vy, look, og) };
+    // the lesson lives only inside a run: it must not linger over the menu,
+    // the pause card or the results
+    let mut show_tip = 0;
+    if (mode == PLAY) { show_tip = 1; }
+    if (tutor > 0) { show_tip = show_tip * 1; } else { show_tip = 0; }
+    if (show_tip == 1) { let tip = unsafe { cl_tip(tutor) }; }
+    if (show_tip != 1) { let off = unsafe { cl_tip_off() }; }
 
     if (flash > 0) { let e2 = unsafe { cl_flash() }; }
 
