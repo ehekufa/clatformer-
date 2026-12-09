@@ -110,6 +110,17 @@ CLATFORMER_TEST=headless CLATFORMER_CAPTURE=1 ./clatformer
 python3 tools/render_scene.py menu menu.png
 ```
 
+Без видеокарты и без окна проверяются не только физика, но и кнопки:
+`tools/smoke/fake_raylib.c` подменяет raylib, тест кликает по очереди
+«Играть», иконку паузы, «Продолжить», «Заново» и «В меню», и проверяет, что
+каждый клик попал на нужный экран. Именно так ловится зависание или кнопка,
+которая съедает нажатие:
+
+```bash
+SINGULARITY_SDK=/path/sdk RAYLIB_INCLUDE=/path/raylib/src python3 tools/smoke/check_ui.py
+# ui: every button went to the right screen
+```
+
 `CLATFORMER_TEST=headless` подменяет ввод ботом: он проходит уровень сам,
 поэтому прогон — это тест уровня, физики и правил одновременно.
 `CLATFORMER_CAPTURE` включает «сцену» — тот же код отрисовки пишет примитивы в

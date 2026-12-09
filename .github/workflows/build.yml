@@ -70,6 +70,13 @@ jobs:
           CLATFORMER_TEST=headless ./clatformer 2>&1 | tee "$RUNNER_TEMP/build.log"
           grep -q 'CLATFORMER: done' "$RUNNER_TEMP/build.log"
 
+      - name: Click through every screen without a GPU
+        run: |
+          set -eux
+          export SINGULARITY_SDK="$RUNNER_TEMP/singularity-sdk"
+          export RAYLIB_INCLUDE="$RUNNER_TEMP/raylib-install/include"
+          python3 tools/smoke/check_ui.py 2>&1 | tee "$RUNNER_TEMP/build.log"
+
       - name: Render the screens without a GPU
         run: |
           set -eux

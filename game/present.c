@@ -136,6 +136,18 @@ static void d_rect(float x, float y, float w, float h, Color c) {
     DrawRectangleRec((Rectangle){x, y, w, h}, c);
 }
 
+// raylib does the rounding itself (DrawRectangleRounded), which is a real
+// vector curve: it turns the corner into an arc and picks the segment count
+// from the radius, so the edge stays smooth instead of showing stairs. All
+// this shim has to do is hand it the corner radius in its own units.
+static float roundness(float w, float h, float radius) {
+    float min = w < h ? w : h;
+    if (min <= 0.0f || radius <= 0.0f) return 0.0f;
+    float k = 2.0f * radius / min;   /* 1.0 is a full pill */
+    if (k > 1.0f) k = 1.0f;
+    return k;
+}
+
 static void d_round(float x, float y, float w, float h, float radius, Color c) {
     if (capture && !scene) return;
     if (scene) {
@@ -143,8 +155,9 @@ static void d_round(float x, float y, float w, float h, float radius, Color c) {
         node_begin(); fprintf(scene, "\"t\":\"rect\",\"x\":%.2f,\"y\":%.2f,\"w\":%.2f,\"h\":%.2f,\"c\":%s,\"r\":%.2f", x, y, w, h, col, radius); node_end();
         return;
     }
-    float k = 10.0f * radius / (w < h ? w : h);
-    DrawRectangleRounded((Rectangle){x, y, w, h}, k, radius < 3.0f ? 4 : 12, c);
+    float k = roundness(w, h, radius);
+    if (k <= 0.0f) { DrawRectangleRec((Rectangle){x, y, w, h}, c); return; }
+    DrawRectangleRounded((Rectangle){x, y, w, h}, k, 0, c);   /* 0 = pick the segments for this radius */
 }
 
 static void d_ring(float x, float y, float w, float h, float radius, float thick, Color c) {
@@ -154,8 +167,9 @@ static void d_ring(float x, float y, float w, float h, float radius, float thick
         node_begin(); fprintf(scene, "\"t\":\"ring\",\"x\":%.2f,\"y\":%.2f,\"w\":%.2f,\"h\":%.2f,\"c\":%s,\"r\":%.2f,\"th\":%.2f", x, y, w, h, col, radius, thick); node_end();
         return;
     }
-    float k = 10.0f * radius / (w < h ? w : h);
-    DrawRectangleRoundedLinesEx((Rectangle){x, y, w, h}, k, radius < 3.0f ? 4 : 12, thick, c);
+    float k = roundness(w, h, radius);
+    if (k <= 0.0f) { DrawRectangleLinesEx((Rectangle){x, y, w, h}, thick, c); return; }
+    DrawRectangleRoundedLinesEx((Rectangle){x, y, w, h}, k, 0, thick, c);
 }
 
 static void d_gradv(float x, float y, float w, float h, Color top, Color bottom) {
@@ -217,7 +231,11 @@ static void d_tri(float x1, float y1, float x2, float y2, float x3, float y3, Co
         node_end();
         return;
     }
-    d_tri(x1, y1, x2, y2, x3, y3, c);
+    // raylib only fills counter-clockwise triangles; the call sites are
+    // written "left to right", so flip the winding when it is the other way
+    float wind = (x2 - x1) * (y3 - y1) - (x3 - x1) * (y2 - y1);
+    if (wind > 0.0f) DrawTriangle((Vector2){x1, y1}, (Vector2){x3, y3}, (Vector2){x2, y2}, c);
+    else DrawTriangle((Vector2){x1, y1}, (Vector2){x2, y2}, (Vector2){x3, y3}, c);
 }
 
 static void d_text(const char *text, float x, float y, float size, Color c, int display, float spacing) {
@@ -554,8 +572,8 @@ static void coin_icon(float x, float y, float r) {
 // what makes the press visible.
 // ---------------------------------------------------------------------------
 
-static const Color rim_idle = {30, 38, 62, 235};
-static const Color rim_hot = {0, 0, 0, 255};
+static const Color rim_idle = {14, 18, 28, 255};   /* black outline, a touch softer than pure black */
+static const Color rim_hot = {0, 0, 0, 255};       /* pure black while the key is held */
 static int press_id = -1;   /* which button the finger is on right now */
 static int press_t = 0;     /* frames since it went down */
 static int release_id = 0;  /* a finished press, waiting to be acted on */
@@ -573,17 +591,16 @@ static void button(Rectangle r, const char *label, int variant, int id) {
     float sink = hot ? 4.0f : 0.0f;
 
     // a soft shadow cast by the whole key
-    d_round(r.x - 3, r.y + 12, r.width + 6, r.height, r.height * 0.30f, Fade((Color){14, 20, 36, 255}, 0.30f));
+    d_round(r.x - 3, r.y + 10, r.width + 6, r.height, r.height * 0.30f, Fade((Color){14, 20, 36, 255}, 0.30f));
 
     Color body = (variant == 0) ? (Color){86, 214, 172, 255} : (Color){56, 70, 108, 255};
     Color top = (variant == 0) ? (Color){126, 240, 205, 255} : (Color){74, 90, 132, 255};
     if (variant == 2) { body = (Color){70, 62, 40, 255}; top = (Color){96, 86, 58, 255}; }
     Color rim = hot ? rim_hot : rim_idle;
 
-    // the bottom slab: a light grey, half-transparent edge that shows how far
-    // the cap can travel and makes the button look like a physical key
+    // the bottom slab: a grey, half-transparent edge that shows how far the cap
+    // can travel and makes the button read as a physical key
     d_round(r.x, r.y + 9, r.width, r.height, r.height * 0.30f, (Color){120, 128, 146, 150});
-    d_round(r.x, r.y + 9, r.width, r.height, r.height * 0.30f, Fade((Color){236, 240, 248, 255}, 0.16f));
     // the cap itself, which sinks into that edge when held
     d_round(r.x, r.y + sink, r.width, r.height, r.height * 0.30f, body);
     d_round(r.x + 4, r.y + sink + 4, r.width - 8, r.height * 0.44f, r.height * 0.22f, Fade(top, 0.50f));
@@ -608,9 +625,21 @@ static Rectangle ui_rect(int id) {
     }
 }
 
+// Every screen lays its buttons out over the same screen space, so a button
+// that belongs to another screen must never take the press: the menu's big
+// "Играть" would otherwise sit on top of the pause card's "В меню".
+static int ui_on_screen(int id, int view) {
+    if (id == 1) return view == 0;
+    if (id == 7) return view == 1;
+    if (id == 2 || id == 3 || id == 4) return view == 2;
+    if (id == 5 || id == 6) return view == 3;
+    return 0;
+}
+
 // Which button is under the finger right now, 0 for none.
 static int ui_hit(Vector2 m) {
     for (int id = 1; id <= 7; ++id) {
+        if (!ui_on_screen(id, view_mode)) continue;
         Rectangle r = ui_rect(id);
         if (r.width > 0 && inside(m, r)) return id;
     }
@@ -897,6 +926,10 @@ int64_t cl_axis(int64_t axis) {
 
 
 int64_t cl_begin(int64_t mode, int64_t coins, int64_t total, int64_t score, int64_t lives) {
+    // CLATFORMER_UI_TRACE is for tools/smoke/check_ui.py: it records which
+    // screen the game switched to, so a click can be followed end to end
+    if (view_mode != (int)mode && getenv("CLATFORMER_UI_TRACE"))
+        fprintf(stderr, "screen %lld at frame %d\n", (long long)mode, frame);
     view_mode = (int)mode;
     if (capture && cap_result) view_mode = 3;
     n_coins = (int)coins;
@@ -1146,6 +1179,7 @@ int64_t cl_poll(void) {
         int r = release_id;
         release_id = 0;
         ui_blocked = 1;
+        if (!ui_on_screen(r, view_mode)) r = 0;
         if (view_mode == 0 && r == 1) action = 1;
         else if (view_mode == 1 && r == 7) action = 2;
         else if (view_mode == 2 && r == 2) action = 3;

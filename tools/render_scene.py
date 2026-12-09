@@ -12,10 +12,11 @@ at (and checked in CI) on a machine with no GL, no X11 and no window server.
 """
 
 import json
+import math
 import os
 import sys
 
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageChops, ImageDraw, ImageFont
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ASSETS = os.path.join(ROOT, "assets", "img")
@@ -66,6 +67,10 @@ def draw_rect(canvas, n):
     if w <= 0 or h <= 0:
         return
     box = (round(x), round(y), round(x + w), round(y + h))
+    radius = min(n.get("r", 0.0), w / 2, h / 2)
+    if radius >= 0.5:
+        paint_round(canvas, box, radius, n["c"])
+        return
     img = layer(canvas.size)
     ImageDraw.Draw(img).rectangle(box, fill=color(n["c"]))
     canvas.alpha_composite(img)
@@ -92,10 +97,13 @@ def draw_ring(canvas, n):
     if w <= 0 or h <= 0:
         return
     radius = min(n.get("r", 0.0), w / 2, h / 2)
-    width = max(1, int(round(n.get("th", 2.0))))
+    width = max(1.0, float(n.get("th", 2.0)))
     box = (round(x), round(y), round(x + w), round(y + h))
+    if radius >= 0.5:
+        paint_round(canvas, box, radius, n["c"], stroke=width)
+        return
     img = layer(canvas.size)
-    ImageDraw.Draw(img).rounded_rectangle(box, radius=radius, outline=color(n["c"]), width=width)
+    ImageDraw.Draw(img).rounded_rectangle(box, radius=radius, outline=color(n["c"]), width=int(width))
     canvas.alpha_composite(img)
 
 
@@ -135,8 +143,64 @@ def draw_tex(canvas, n):
     canvas.alpha_composite(piece, (round(n["x"]), round(n["y"])))
 
 
+def shape_mask(w, h, radius, inset=0.0, ss=3):
+    """Anti-aliased rounded-rectangle mask of size w x h.
+
+    Pillow fills a rounded rectangle without any smoothing, so the corners
+    come out as steps. Drawing the shape `ss` times bigger and scaling it down
+    turns the coverage of the downscale into a soft edge, which is exactly
+    what raylib's own rounded-box code produces. `inset` pulls the outline in
+    (and shrinks the radius by the same amount) so the same mask can serve as
+    the inner side of a stroke.
+    """
+    w = max(1, int(math.ceil(w)))
+    h = max(1, int(math.ceil(h)))
+    big = Image.new("L", (w * ss, h * ss), 0)
+    r = max(0.0, (radius - inset) * ss)
+    ImageDraw.Draw(big).rounded_rectangle(
+        (inset * ss, inset * ss, w * ss - 1 - inset * ss, h * ss - 1 - inset * ss),
+        radius=r, fill=255)
+    return big.resize((w, h), Image.LANCZOS)
+
+
+def paint_round(canvas, box, radius, colour, stroke=0.0):
+    """Fill (or stroke) a rounded rectangle with a smooth edge.
+
+    The colour's own alpha is multipied into the mask and the result is
+    alpha-composited, so a half-transparent slab really blends with what is
+    under it instead of replacing it."""
+    w, h = box[2] - box[0], box[3] - box[1]
+    if w <= 0 or h <= 0:
+        return
+    mask = shape_mask(w, h, radius)
+    if stroke > 0.0:
+        mask = ImageChops.subtract(mask, shape_mask(w, h, radius, inset=stroke))
+    r, g, b, a = color(colour)
+    if a < 255:
+        mask = mask.point(lambda v: (v * a) // 255)
+    layer_img = Image.new("RGBA", mask.size, (r, g, b, 255))
+    layer_img.putalpha(mask)
+    canvas.alpha_composite(layer_img, (int(round(box[0])), int(round(box[1]))))
+
+
+def heavy(canvas, n):
+    """Cheap anti-aliasing for the polygon layers (triangles, mostly).
+
+    Pillow draws polygons without any smoothing, so a pad arrow or a heart
+    comes out with hard steps while the rounded boxes next to it are smooth.
+    The shape is drawn a few times of size and scaled back down; on the flat
+    fills this game uses the result is a clean edge at a fraction of the cost
+    of a full-canvas supersample."""
+    ss = 3
+    big = layer((canvas.size[0] * ss, canvas.size[1] * ss))
+    k = dict(n)
+    k["p"] = [v * ss for v in n["p"]]
+    draw_tri(big, k)
+    canvas.alpha_composite(big.resize(canvas.size, Image.LANCZOS))
+
+
 DRAW = {"rect": draw_rect, "ell": draw_ellipse, "ring": draw_ring, "grad": draw_gradient,
-        "tri": draw_tri, "text": draw_text, "tex": draw_tex}
+        "tri": heavy, "text": draw_text, "tex": draw_tex}
 
 
 def render(path):
